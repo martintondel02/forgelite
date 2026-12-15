@@ -31,16 +31,22 @@ function LiveRootFrame({
 }) {
   const session = useLiveSession();
 
+  /*
+   * Route titles belong to LiveShell once the session is authenticated. The
+   * root only owns boot/sign-in titles; otherwise its passive effect would run
+   * after the child shell’s effect and overwrite the route title with
+   * “OpenGit · Live” on every authenticated first paint.
+   */
   const title =
     session.status === 'authenticated'
-      ? 'OpenGit · Live'
+      ? null
       : session.status === 'unauthenticated'
         ? 'OpenGit · Sign in'
         : session.status === 'error'
           ? 'OpenGit · Connection error'
           : 'OpenGit · Connecting';
   useEffect(() => {
-    document.title = title;
+    if (title !== null) document.title = title;
   }, [title]);
 
   switch (session.status) {

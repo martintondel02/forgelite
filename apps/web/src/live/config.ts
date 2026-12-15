@@ -20,12 +20,14 @@ export function isLiveDashboardPath(pathname: string): boolean {
 /**
  * True for routes this live slice actually serves: dashboard, pull requests,
  * issues, Actions runs, code, user profiles, account settings, repository
- * webhooks and the admin overview. Used to clamp OAuth `returnTo` and deep
- * links to real surfaces.
+ * webhooks, the admin overview and the Agents workspace. Used to clamp OAuth
+ * `returnTo` and deep links to real surfaces.
  */
 export function isLiveServedPath(pathname: string): boolean {
   if (isLiveDashboardPath(pathname)) return true;
   const path = pathname.replace(/\/+$/, '');
+  /* The Agents workspace is a single exact route. */
+  if (path === '/agents') return true;
   /* People profiles are live too (`/users/:login`). */
   if (/^\/users\/[^/]+$/.test(path)) return true;
   /* Account settings: only the two sections backed by the BFF. */

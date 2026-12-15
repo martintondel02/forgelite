@@ -1,4 +1,4 @@
-import { LogOut, Moon, Search, Settings, Shield, ShieldCheck, Sun } from 'lucide-react';
+import { Bot, LogOut, Moon, Search, Settings, Shield, ShieldCheck, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { OpenGitUser, InstanceInfo } from '@opengit/shared';
 import { Badge, Button, IconButton } from '../components/ui';
@@ -64,6 +64,14 @@ export function LiveHeader({
               onClick={onOpenCommand}
             />
           )}
+          <a
+            className="icon-btn tip"
+            href="/agents"
+            aria-label="Agents"
+            data-tip="Agents"
+          >
+            <Bot />
+          </a>
           <a
             className="icon-btn tip"
             href="/settings/profile"

@@ -511,6 +511,7 @@ export interface Route {
   /** Coarse view identifier used by the shell. */
   view:
     | 'home'
+    | 'agents'
     | 'repo-code'
     | 'repo-pulls'
     | 'repo-pull'

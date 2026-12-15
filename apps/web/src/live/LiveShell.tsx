@@ -5,6 +5,7 @@ import { Button, EmptyState, Kbd } from '../components/ui';
 import { parseRoute } from '../lib/router';
 import { LiveActionsView } from './actions/actions-view';
 import { LiveAdminWorkspace } from './admin';
+import { LiveAgentsWorkspace } from './agents';
 import { LiveUserSettingsWorkspace } from './settings';
 import { LiveWebhooksWorkspace } from './webhooks';
 import { LiveDashboard } from './LiveDashboard';
@@ -29,9 +30,10 @@ import type { LiveTheme } from './theme';
  * Routes wired in this phase: the dashboard, pull requests, issues, Actions,
  * code, user profiles, account settings (`/settings/profile`,
  * `/settings/tokens`), repository webhooks
- * (`/repos/:owner/:repo/settings/webhooks`) and the admin overview
- * (`/admin/overview`, gated on `user.isAdmin`). Everything else stays an
- * honest "not wired yet" screen; the original demo build is unaffected.
+ * (`/repos/:owner/:repo/settings/webhooks`), the admin overview
+ * (`/admin/overview`, gated on `user.isAdmin`) and the Agents workspace
+ * (`/agents`). Everything else stays an honest "not wired yet" screen; the
+ * original demo build is unaffected.
  */
 export function LiveShell({
   theme,
@@ -125,6 +127,8 @@ export function LiveShell({
             ? 'OpenGit · Account settings'
           : route.view === 'admin'
             ? 'OpenGit · Instance administration'
+          : route.view === 'agents'
+            ? 'Agents'
             : 'OpenGit · Live';
   useEffect(() => {
     document.title = title;
@@ -138,6 +142,7 @@ export function LiveShell({
   const isActionsRoute = route.view === 'repo-actions' || route.view === 'repo-run';
   const isCodeRoute = route.view === 'repo-code' && Boolean(route.owner && route.repo);
   const isUserRoute = route.view === 'user-profile' && Boolean(route.userLogin);
+  const isAgentsRoute = route.view === 'agents';
   const isSettingsRoute = route.view === 'user-settings';
   const isRepoSettingsRoute =
     route.view === 'repo-settings' && Boolean(route.owner && route.repo);
@@ -156,11 +161,13 @@ export function LiveShell({
     repoLabel ??
     (isUserRoute
       ? `@${route.userLogin}`
-      : isSettingsRoute
-        ? 'Account settings'
-        : isAdminRoute
-          ? 'Instance admin'
-          : undefined);
+      : isAgentsRoute
+        ? 'Agents'
+        : isSettingsRoute
+          ? 'Account settings'
+          : isAdminRoute
+            ? 'Instance admin'
+            : undefined);
   const paletteRepo =
     route.owner && route.repo ? { owner: route.owner, name: route.repo } : undefined;
   const paletteRef = route.view === 'repo-code' ? route.refName : undefined;
@@ -194,7 +201,9 @@ export function LiveShell({
       )}
 
       <main className="app-main">
-        {isDashboard ? (
+        {isAgentsRoute ? (
+          <LiveAgentsWorkspace user={user} instance={instance} />
+        ) : isDashboard ? (
           <LiveDashboard user={user} instance={instance} />
         ) : isCodeRoute && route.owner && route.repo ? (
           <LiveCodeWorkspace
@@ -333,9 +342,10 @@ function LiveUnavailable() {
           body={
             <span>
               The live build currently connects sign-in, the dashboard, pull requests,
-              issues, Actions, code, user profiles, account settings, repository webhooks and
-              the admin overview. This route will work once that surface is wired to the
-              OpenGit API — until then it is only available in the default demo build.
+              issues, Actions, code, user profiles, account settings, repository webhooks,
+              the admin overview and the Agents workspace. This route will work once that
+              surface is wired to the OpenGit API — until then it is only available in the
+              default demo build.
             </span>
           }
           actions={

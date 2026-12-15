@@ -88,6 +88,12 @@ test('user profile routes are live-served', () => {
   }
 });
 
+test('the agents workspace is live-served', () => {
+  for (const path of ['/agents', '/agents/']) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
 test('unwired or malformed routes are not live-served', () => {
   for (const path of [
     '/repos/nimbus-labs/nimbus/commit/deadbeef',
@@ -108,6 +114,7 @@ test('unwired or malformed routes are not live-served', () => {
     '/users',
     '/users/',
     '/users/elena-k/settings',
+    '/agents/tasks',
   ]) {
     assert.equal(isLiveServedPath(path), false, path);
   }

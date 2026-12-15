@@ -72,6 +72,9 @@ origin.
 | `GET /api/repos/:owner/:repo/actions/runs` | Actions run list (`limit`/`page`/`status`). |
 | `GET /api/repos/:owner/:repo/actions/runs/:runId` | Run detail: jobs, steps, status. |
 | `GET …/actions/runs/:runId/jobs/:jobId/logs` | Job/step log text (read-only). |
+| `GET /api/agents/tasks?limit=50` | The signed-in user’s own agent tasks (`AgentTaskListResponse`), normalised and newest first. |
+| `DELETE /api/agents/tasks/:id` | Dismiss a task from the Agents activity list (CSRF-protected, `204`). |
+| `POST/PATCH /api/agent/tasks` | Called by coding agents with `Authorization: Bearer <Forgejo PAT>`; never called by the browser. The generated prompt contains the curl commands. |
 
 `X-CSRF-Token` (cached in memory from the session response) is attached to
 mutations. A `403 csrf_invalid` triggers one session refresh and a single
@@ -106,9 +109,9 @@ page load). The sign-out flow also walks `POST /auth/logout` →
   `/repos/:owner/:repo/pull/:number[/conversation|commits|checks|files]` (live
   detail), `/repos/:owner/:repo/issues[/:number]`,
   `/repos/:owner/:repo/actions` (live run list),
-  `/repos/:owner/:repo/actions/runs/:runId` (live run detail with job logs) and
-  `/users/:login` (live profile). In-app links (`<a href="/...">`) navigate
-  client-side; browser back/forward work.
+  `/repos/:owner/:repo/actions/runs/:runId` (live run detail with job logs),
+  `/users/:login` (live profile) and `/agents` (agent setup + activity). In-app
+  links (`<a href="/...">`) navigate client-side; browser back/forward work.
 - **Command palette** — global `/api/search` groups (repositories, PRs,
   issues, people) plus a repo-scoped **Files** group when the current route has
   a repository context; file results navigate to
@@ -123,13 +126,32 @@ page load). The sign-out flow also walks `POST /auth/logout` →
   empty/error states; run detail with dependency/job/step metadata, lazy job
   logs with ANSI rendering and polling while a run is active. Read-only in
   live mode (rerun/cancel/dispatch remain demo-only).
+- **Agents** — `/agents` is a dedicated setup + activity page with two tabs.
+  **Set up agent** offers DeepSeek Harness, OpenCode, Claude Code, Codex and a
+  Generic shell agent; loads the user’s real repositories from `/api/repos`
+  (loading/error/retry, honest empty state, first repository selected by
+  default); creates a narrowly scoped Forgejo token through
+  `POST /api/settings/tokens` with `AGENT_TOKEN_SCOPES` and shows the one-time
+  value only in component memory (copy box, warning, link to
+  `/settings/tokens`, “create another token”; wiped when leaving the tab and on
+  unmount); and generates a reusable `AGENTS.md`/`CLAUDE.md` playbook from the
+  real login, repository, default branch, app origin and `instance.publicGitUrl`
+  with copy and Blob-download actions. The prompt contains env placeholders and
+  curl commands for the agent — never the token itself. **Activity** lists only
+  the user’s own tasks, polls every 10 s while the tab is open and the document
+  is visible, and shows status/agent/repo/updated time, title, summary, branch,
+  a safe app-relative PR link, and a chronological event timeline (recent three
+  with an expand control). Dismiss uses an optimistic `DELETE` with confirmation
+  and restores the card plus a danger toast on failure. Loading skeleton,
+  retryable error, refresh and empty state with a “Set up an agent” CTA. No
+  fake tasks or fixture fallbacks.
 - **Live indicator** — "Live" chips in the header, dashboard eyebrow and
   footer. There are no fixture fallbacks in live mode: if the API is down the
   surface says so instead of showing demo numbers.
 - **Live routes** — dashboard, pulls, Actions, issues, notifications, code explorer,
-  settings, repository webhooks, admin, user profiles and command-palette search
-  are wired against the BFF. Remaining sections (e.g. other settings groups)
-  show honest unavailable states rather than demo data.
+  settings, repository webhooks, admin, user profiles, command-palette search
+  and the Agents workspace are wired against the BFF. Remaining sections (e.g.
+  other settings groups) show honest unavailable states rather than demo data.
 
 ## Live pull requests (phase 1)
 
@@ -187,6 +209,10 @@ src/live/
   thread-adapter.ts inline review threads → prototype threads; drafts → review comments
   users-api.ts     GET /api/users/:login client + defensive profile normalisation
   LiveUserProfile.tsx live `/users/:login` profile screen
+  agents/          live `/agents` workspace: agent catalog, prompt builder +
+                   task normalisation (`agents-format.ts`), typed
+                   `GET/DELETE /api/agents/tasks` client (`agents-api.ts`),
+                   workspace component and scoped `.lag-*` styles
   command/         live command palette, global search + repo file search,
                   notifications inbox, keyboard/format helpers
   names.ts         initials/hue helpers
@@ -225,10 +251,15 @@ silent, API 401 emits once), `fetchRepos` envelope unwrapping, PR list/detail
 URLs and encoded owner/repo, review/merge/comment/PATCH method + body + CSRF
 header, review comments and thread reply/resolve/edit/delete wire shapes,
 repo file-search URL/encoding/normalisation, user-profile URL/normalisation,
-live-served route matching (dashboard, PRs, issues, Actions, users), palette
-result grouping (people/files) and the DTO→prototype adapters (timeline order,
-comment counts, merge blockers, diff/commit/check and inline-thread mapping,
-user-directory registration).
+live-served route matching (dashboard, PRs, issues, Actions, users, Agents),
+palette result grouping (people/files), the Agents catalog and prompt content
+(per-agent `AGENTS.md`/`CLAUDE.md` file and run hints, env block, credential
+helper, task POST/PATCH curl, AGit refspec, token placeholder and URL/value
+rejection/escaping), token-name uniqueness, task normalisation
+(ids/repos/statuses/events/hrefs, ordering and limits), `GET /api/agents/tasks`
+and `DELETE /api/agents/tasks/:id` URL/method/CSRF/normalisation/error paths,
+and the DTO→prototype adapters (timeline order, comment counts, merge blockers,
+diff/commit/check and inline-thread mapping, user-directory registration).
 
 ## Remaining parity work
 

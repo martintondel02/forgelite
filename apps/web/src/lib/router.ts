@@ -126,6 +126,10 @@ export function parseRoute(
     return { ...root, view: 'repo-code', refName: 'main', filePath: '' };
   }
 
+  if (cleanPath === '/agents') {
+    return { ...base, view: 'agents' };
+  }
+
   return { ...base, view: 'not-found' };
 }
 
