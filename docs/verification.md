@@ -1,0 +1,46 @@
+# Local verification
+
+**Date:** 2026-12-15  
+**Tree:** production foundation before first public release commit  
+**Environment:** Node.js 24.22.3, npm 11.19.1, Podman 6.2.1, disposable Forgejo 17.0.3 binary
+
+This page records what was actually exercised while building the foundation. It is not a production security certification.
+
+## Static checks
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` (web, API, shared) | exit 0 |
+| `npm test` | 6 files / 81 tests passed |
+| `npm run build` | web + API build successfully; demo SPA is the default local build |
+| `VITE_LIVE_API=true npm run build -w @forgelite/web` | live SPA builds; separate `LiveRoot-*.js` chunk |
+| `python3 deploy/scripts/validate-deployment.py` | 174 checks passed |
+| Podman production image build | success; live SPA assets (`index-Ds2jjBVc.js` and `LiveRoot-*.js`) |
+| Container runtime smoke | user `node` (UID 1000), `/api/health` 200 with upstream unavailable, SPA 200, JSON 404 for unknown API paths |
+
+`docker compose config` and `caddy validate` were run by the infra workstream with the standalone Compose/Caddy binaries; Docker itself is not installed on this machine. Run both again on the deployment host.
+
+## Real Forgejo integration
+
+A disposable Forgejo **17.0.3** instance was run with SQLite local to the workspace, API reverse-proxy authentication trusted only from loopback, and a user-owned confidential OAuth application. The BFF ran on a separate loopback port with a real server-side session.
+
+Verified end to end:
+
+1. `GET /auth/login` created a state/nonce/PKCE flow and redirected to Forgejo's OAuth authorize page.
+2. Forgejo login and consent completed through the browser-equivalent HTTP flow.
+3. The BFF exchanged the code, verified the RS256 `id_token` through the internal JWKS, discarded the access/refresh tokens, resolved the user through `X-WEBAUTH-USER`, and set an authenticated session.
+4. `GET /api/session` returned the real authenticated user, CSRF token and instance version.
+5. `GET /api/dashboard` returned real counts and commit activity from a seeded repository.
+6. `GET /api/repos/testadmin/demo/overview`, `/tree`, `/file`, `/raw` and `/api/notifications` returned real Forgejo data through the session.
+7. `GET /api/health` / `/api/ready` stayed healthy while the upstream was reachable; `/api/health/upstream` reported the Forgejo version.
+
+The disposable instance, browser-equivalent test script, secrets and test data were removed after verification and are not in this repository.
+
+## Not yet verified
+
+- Full PR/review/merge, Actions log streaming, webhook relay and settings against a real Forgejo instance.
+- PostgreSQL-backed BFF sessions (in-memory development store is current).
+- Forgejo Runner jobs; the Compose runner profile needs registration and a runtime.
+- Public-edge header spoofing from a real external network; unit/static coverage exists, and the Compose/API trust boundary is implemented.
+- A browser-based visual QA pass of the live dashboard. The live code compiles and the session/dashboard HTTP flow was exercised, but no browser automation was run in this environment.
+- Independent security review/pen-test and production load test.

@@ -9,7 +9,7 @@ navigation, two carefully tuned themes, and realistic mock data that makes every
 feel like a product that has been running for years.
 
 > **Planning the production version?** Read the
-> [ForgeLite production architecture & product specification](docs/FORGELITE_PRODUCTION_SPEC.md).
+> [ForgeLite production architecture & product specification](FORGELITE_PRODUCTION_SPEC.md).
 > It covers the Forgejo-backed architecture, API gap analysis, auth model, hosting,
 > security, and delivery plan.
 
@@ -24,7 +24,7 @@ feel like a product that has been running for years.
 | ![Workflow run graph and terminal logs](screenshots/actions-run.png) | ![Instance health overview](screenshots/admin-overview.png) |
 
 The command menu, light theme and phone layout are also in
-[`docs/screenshots`](docs/screenshots).
+[`docs/screenshots`](screenshots).
 
 ## Run it locally
 

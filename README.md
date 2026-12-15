@@ -98,6 +98,7 @@ The checkbox list is intentionally honest: the foundation is being built before 
 - [Local development runbook](docs/runbooks/local-dev.md)
 - [Backup and restore runbook](docs/runbooks/backup-restore.md)
 - [Deployment guide](deploy/README.md)
+- [Verification log](docs/verification.md)
 
 ## Design
 

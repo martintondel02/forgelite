@@ -17,9 +17,10 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 
 ## What is verified locally
 
-- The relocated web workspace builds with `npm run build -w @forgelite/web`.
-- The shared contract typechecks.
-- The BFF and deployment stack are implemented in parallel; verification results are recorded in the relevant PR/commit.
+- Full monorepo typecheck and build; 81 API tests; the static deployment validator (174 checks).
+- Production image build with Podman and a container runtime smoke test.
+- Full OIDC `id_token` login against a real Forgejo 17.0.3 instance, followed by authenticated `/api/session`, dashboard and repository tree/file/raw reads.
+- Details: [verification.md](verification.md).
 
 ## Next vertical slices
 
