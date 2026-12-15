@@ -5,6 +5,11 @@ import { requireSession } from '../plugins/session.js'
 import { ApiError } from '../errors.js'
 import { TimedCache } from '../lib/cache.js'
 import {
+  RAW_DOWNLOAD_CSP,
+  attachmentDisposition,
+  sanitizeRawContentType,
+} from '../lib/content.js'
+import {
   assertGitRef,
   assertOwnerName,
   assertRepoName,
@@ -171,9 +176,17 @@ export function registerRepoRoutes(app: FastifyInstance, services: Services): vo
       { ref: resolved.ref },
       { maxBytes: MAX_RAW_BYTES },
     )
-    reply.header('content-type', nonEmptyString(raw.contentType) ?? 'application/octet-stream')
+    // SECURITY: repository content is untrusted bytes. It must never be
+    // rendered as active content on the app origin (a repo-supplied
+    // evil.html/evil.svg would otherwise execute with the session cookie
+    // available). Always force a download, coerce non-inert MIME types to
+    // octet-stream, and sandbox any accidental interpretation.
+    reply.header('content-type', sanitizeRawContentType(raw.contentType))
+    reply.header('content-disposition', attachmentDisposition(safeFilename(path)))
     reply.header('x-content-type-options', 'nosniff')
-    reply.header('content-disposition', `inline; filename="${safeFilename(path)}"`)
+    reply.header('x-download-options', 'noopen')
+    reply.header('cross-origin-resource-policy', 'same-origin')
+    reply.header('content-security-policy', RAW_DOWNLOAD_CSP)
     reply.header('cache-control', 'private, max-age=60')
     return reply.send(raw.body)
   })

@@ -489,34 +489,66 @@ describe('repository routes', () => {
     await app.close()
   })
 
-  it('proxies raw file bytes with safe headers', async () => {
+  it('serves raw bytes only as hardened downloads, never as active content', async () => {
+    const rawRoute = (file: string, contentType: string, body: string) => ({
+      method: 'GET' as const,
+      path: `/api/v1/repos/acme/proj/raw/${file}`,
+      respond: () =>
+        new Response(body, { status: 200, headers: { 'content-type': contentType } }),
+    })
     const { app, config, store } = await buildTestApp([
       {
         method: 'GET',
         path: '/api/v1/repos/acme/proj/commits',
         respond: () => jsonResponse([commitFixture]),
       },
-      {
-        method: 'GET',
-        path: '/api/v1/repos/acme/proj/raw/README.md',
-        respond: () =>
-          new Response('raw file text', {
-            status: 200,
-            headers: { 'content-type': 'text/plain; charset=utf-8' },
-          }),
-      },
+      rawRoute('README.md', 'text/plain; charset=utf-8', 'raw file text'),
+      rawRoute('evil.html', 'text/html; charset=utf-8', '<script>alert(document.cookie)</script>'),
+      rawRoute('evil.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+      rawRoute('pixel.png', 'image/png', 'not-really-a-png'),
     ])
     const session = await createTestSession(config, store)
-    const response = await app.inject({
-      method: 'GET',
-      url: '/api/repos/acme/proj/raw?ref=main&path=README.md',
-      headers: { cookie: sessionCookieHeader(session) },
-    })
-    expect(response.statusCode).toBe(200)
-    expect(response.body).toBe('raw file text')
-    expect(response.headers['content-type']).toBe('text/plain; charset=utf-8')
-    expect(response.headers['x-content-type-options']).toBe('nosniff')
-    expect(response.headers['content-disposition']).toBe('inline; filename="README.md"')
+    const fetchRaw = (path: string) =>
+      app.inject({
+        method: 'GET',
+        url: `/api/repos/acme/proj/raw?ref=main&path=${encodeURIComponent(path)}`,
+        headers: { cookie: sessionCookieHeader(session) },
+      })
+
+    const markdown = await fetchRaw('README.md')
+    expect(markdown.statusCode).toBe(200)
+    expect(markdown.body).toBe('raw file text')
+    expect(markdown.headers['content-type']).toBe('text/plain; charset=utf-8')
+    expect(markdown.headers['x-content-type-options']).toBe('nosniff')
+    expect(markdown.headers['content-disposition']).toBe('attachment; filename="README.md"')
+    expect(markdown.headers['cache-control']).toContain('private')
+    expect(String(markdown.headers['content-security-policy'])).toContain('sandbox')
+
+    // A repository-supplied HTML file must never be renderable as active
+    // content on the app origin.
+    const html = await fetchRaw('evil.html')
+    expect(html.statusCode).toBe(200)
+    expect(html.headers['content-type']).toBe('application/octet-stream')
+    expect(html.headers['content-disposition']).toBe('attachment; filename="evil.html"')
+    expect(html.headers['x-content-type-options']).toBe('nosniff')
+    expect(html.headers['x-download-options']).toBe('noopen')
+    expect(String(html.headers['content-security-policy'])).toContain('sandbox')
+    expect(String(html.headers['content-security-policy'])).toContain("default-src 'none'")
+    expect(html.body).toContain('<script>') // bytes are still downloadable
+    // The app-wide CSP must not replace the stricter sandbox CSP.
+    expect(String(html.headers['content-security-policy'])).not.toContain('script-src')
+
+    // SVG is untrusted too: coerced to download bytes, never rendered.
+    const svg = await fetchRaw('evil.svg')
+    expect(svg.headers['content-type']).toBe('application/octet-stream')
+    expect(svg.headers['content-disposition']).toBe('attachment; filename="evil.svg"')
+
+    // Inert raster images keep their type (Content-Disposition is ignored for
+    // <img> subresources) but are still attachments.
+    const png = await fetchRaw('pixel.png')
+    expect(png.headers['content-type']).toBe('image/png')
+    expect(png.headers['content-disposition']).toBe('attachment; filename="pixel.png"')
+
     await app.close()
   })
 

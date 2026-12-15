@@ -10,6 +10,11 @@ import {
 } from '../src/lib/url.js'
 import { detectLanguage, looksBinary } from '../src/lib/language.js'
 import {
+  RAW_DOWNLOAD_CSP,
+  attachmentDisposition,
+  sanitizeRawContentType,
+} from '../src/lib/content.js'
+import {
   assertGitRef,
   assertOwnerName,
   assertRepoName,
@@ -133,5 +138,42 @@ describe('language and binary detection', () => {
     expect(looksBinary(Buffer.from('hello world\n'))).toBe(false)
     expect(looksBinary(Buffer.from([0x68, 0x00, 0x69]))).toBe(true)
     expect(looksBinary(Buffer.from([0xff, 0xfe, 0xfd]))).toBe(true)
+  })
+})
+
+describe('raw download content policy', () => {
+  it('coerces active content types to application/octet-stream', () => {
+    expect(sanitizeRawContentType('text/html; charset=utf-8')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('application/xhtml+xml')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('image/svg+xml')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('application/xml')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('text/xml')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('application/rss+xml')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('text/javascript')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('application/javascript')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('text/css')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('application/pdf')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('text/markdown')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('not a mime')).toBe('application/octet-stream')
+    expect(sanitizeRawContentType(null)).toBe('application/octet-stream')
+    expect(sanitizeRawContentType('')).toBe('application/octet-stream')
+  })
+
+  it('preserves inert types for downloads and inert raster previews', () => {
+    expect(sanitizeRawContentType('text/plain; charset=utf-8')).toBe('text/plain; charset=utf-8')
+    expect(sanitizeRawContentType('image/png')).toBe('image/png')
+    expect(sanitizeRawContentType('IMAGE/JPEG')).toBe('IMAGE/JPEG')
+    expect(sanitizeRawContentType('image/webp')).toBe('image/webp')
+  })
+
+  it('always produces an attachment disposition with a safe filename', () => {
+    expect(attachmentDisposition('evil.html')).toBe('attachment; filename="evil.html"')
+    expect(attachmentDisposition('image.png')).toBe('attachment; filename="image.png"')
+  })
+
+  it('ships a sandbox CSP for untrusted content', () => {
+    expect(RAW_DOWNLOAD_CSP).toContain('sandbox')
+    expect(RAW_DOWNLOAD_CSP).toContain("default-src 'none'")
+    expect(RAW_DOWNLOAD_CSP).toContain("frame-ancestors 'none'")
   })
 })

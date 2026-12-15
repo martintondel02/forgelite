@@ -50,6 +50,16 @@ storage. Forgejo remains the source of truth for permissions.
   `GET /api/session` as `csrfToken` and must be sent as `X-CSRF-Token`.
   (Logout is deliberately CSRF-exempt because it only destroys the caller's
   own session; it is still Origin-checked.)
+- **Untrusted repository content is never active content on the app origin.**
+  `GET …/raw` is download-only: it always sends
+  `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`,
+  `X-Download-Options: noopen`, `Cross-Origin-Resource-Policy: same-origin` and a
+  `Content-Security-Policy: sandbox; default-src 'none'` sandbox. Only inert MIME
+  types (`text/plain` and raster images) keep their type; everything else —
+  including HTML, SVG, XML and JavaScript — is coerced to
+  `application/octet-stream`, so a repository file cannot execute script with
+  the session cookie. The SPA renders file text through the JSON `/file`
+  endpoint, never by loading `/raw` into a document.
 - **Response hardening**: CSP, HSTS (secure deployments), `X-Frame-Options:
   DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `no-store` on
   API/auth responses.
@@ -78,7 +88,7 @@ All routes are same-origin; errors use
 | GET | `/api/repos/:owner/:repo/overview` | session | `RepoOverviewResponse` — repo, branches, tags, latest commit |
 | GET | `/api/repos/:owner/:repo/tree?ref=&path=` | session | `TreeResponse` |
 | GET | `/api/repos/:owner/:repo/file?ref=&path=` | session | `FileResponse` (content capped at 512 KiB, binary/truncated flags) |
-| GET | `/api/repos/:owner/:repo/raw?ref=&path=` | session | raw bytes proxy (4 MiB cap, `nosniff`, inline filename) |
+| GET | `/api/repos/:owner/:repo/raw?ref=&path=` | session | raw bytes **download** (4 MiB cap): always `attachment`, `nosniff`, sandbox CSP, `private` cache; non-inert MIME coerced to `application/octet-stream` |
 
 `/api/health` is liveness: it returns `200` while the process is serving and
 includes the current upstream state so the SPA can show a banner. `/api/ready`
@@ -261,3 +271,10 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
   SSE log streaming, search, blame, webhook relay, preferences/persistence.
 - Activity/notification `href`s are app-relative paths (`/repos/{owner}/{repo}/...`)
   matching the SPA router; they are not Forgejo UI links.
+- **Raw file previews**: `/raw` is download-only by design. Inert raster images
+  (PNG/JPEG/GIF/WebP/AVIF/BMP/ICO) keep their MIME type and can still be used as
+  `<img>` sources — browsers ignore `Content-Disposition` for image subresources
+  — but they are still sent as attachments. SVG/HTML/XML/PDF/JS are always
+  coerced to `application/octet-stream` and must be previewed through a
+  sandboxed viewer, never loaded into the app document. Range requests are not
+  proxied yet; large files rely on the 4 MiB cap.

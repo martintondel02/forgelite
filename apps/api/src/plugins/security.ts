@@ -94,13 +94,21 @@ function applySecurityHeaders(config: Config, request: FastifyRequest, reply: Fa
     'accelerometer=(), camera=(), geolocation=(), microphone=(), payment=(), usb=()',
   )
   reply.header('cross-origin-opener-policy', 'same-origin')
-  reply.header('content-security-policy', CONTENT_SECURITY_POLICY)
+  // Routes may set a stricter, response-specific CSP (e.g. the sandbox policy
+  // on untrusted raw downloads); never widen it here.
+  if (reply.getHeader('content-security-policy') === undefined) {
+    reply.header('content-security-policy', CONTENT_SECURITY_POLICY)
+  }
   if (config.cookieSecure) {
     reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains')
   }
 
   const pathname = (request.raw.url ?? request.url).split('?')[0] ?? '/'
   if (pathname.startsWith('/api') || pathname.startsWith('/auth')) {
-    reply.header('cache-control', 'no-store')
+    // Routes may opt into a private cache policy (e.g. raw downloads); the
+    // default for authenticated API traffic is no-store.
+    if (reply.getHeader('cache-control') === undefined) {
+      reply.header('cache-control', 'no-store')
+    }
   }
 }
