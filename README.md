@@ -5,6 +5,7 @@
 OpenGit pairs a purpose-built React experience with **Forgejo as the unmodified forge engine**. Forgejo owns Git, permissions, pull requests, issues, Actions and webhooks. OpenGit owns the product surface: the shell, command palette, code explorer, review experience, dashboards, settings and the typed integration layer that makes them real.
 
 > **Status: production foundation under active construction.**
+> **[Start here](docs/QUICKSTART.md)** — preview the UI in one minute, run the real stack locally, or deploy with Docker Compose.
 > The original frontend prototype is preserved at [docs/prototype.md](docs/prototype.md).
 > The production architecture and decision record is [docs/OPENGIT_PRODUCTION_SPEC.md](docs/OPENGIT_PRODUCTION_SPEC.md).
 

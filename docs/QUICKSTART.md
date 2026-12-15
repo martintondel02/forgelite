@@ -1,0 +1,72 @@
+# Start using OpenGit
+
+OpenGit has two modes. Pick the one you need.
+
+## 1. Preview the UI (no backend, 1 minute)
+
+Requirements: Node.js 24+.
+
+```bash
+npm install
+npm run dev:web
+```
+
+Open <http://127.0.0.1:5173>. This is the demo build: real UI and interactions, but fixture data. It is the fastest way to review the product and design.
+
+## 2. Run the real platform locally
+
+Requirements: Node.js 24+, a **Forgejo 17.x** binary, `openssl`, and about 15 minutes. This runs a real Forgejo, the real OpenGit BFF and the live SPA without Docker.
+
+Follow the complete, copy-paste runbook: **[docs/runbooks/local-dev.md](runbooks/local-dev.md)**.
+
+The short version:
+
+1. Start Forgejo locally with SQLite, reverse-proxy API auth enabled, and an admin user.
+2. Create a Forgejo **OAuth2 application** with redirect URI
+   `http://127.0.0.1:5173/auth/callback` and scopes `openid profile email`.
+3. Fill `.opengit-data/api.env` with the client ID/secret, `SESSION_SECRET`, and start
+   `npm run dev:api`.
+4. Create `apps/web/.env.local` with:
+   ```bash
+   VITE_LIVE_API=true
+   ```
+   then run `npm run dev:web` and open <http://127.0.0.1:5173>.
+5. Click **Continue with OpenGit**, sign in on Forgejo, and authorize the app.
+
+Real Forgejo 17.0.3 OIDC discovery, JWKS/id_token verification and the full browser
+login flow have been exercised end to end. If login fails, see the troubleshooting
+table in the runbook (the usual cause is a redirect URI or `127.0.0.1` vs
+`localhost` mismatch).
+
+### What works once signed in
+
+- Dashboard with real repository/PR/issue/run counts and activity.
+- Repository code explorer, branches/tags, file viewer, README.
+- Pull requests: list, detail, conversation, commits, checks, diff, reviews, merge,
+  close/reopen, inline threads and resolve, inline edit/delete.
+- Issues: list/detail/create, comments, close/reopen, labels/assignees/milestone.
+- Actions: read-only runs, jobs and ANSI logs (a runner is needed to produce new runs).
+- Notifications inbox and command palette (repos, PRs, issues, people, repository files).
+- User profiles, account settings/PATs, repository webhooks and an admin overview.
+
+## 3. Deploy for real
+
+Requirements: a Docker host, two DNS names and ports 80/443/2222.
+
+Follow **[deploy/README.md](../deploy/README.md)**. It covers secrets, the full
+Compose stack, creating the first Forgejo admin, registering the OAuth app, TLS,
+backup/restore and the security model.
+
+> The Compose stack is statically validated and its production image is built and
+> smoke-tested in CI, but Caddy/DNS/TLS must be exercised on your own host. The
+> optional runner profile is not part of the validated default path.
+
+## Current limits
+
+- Forgejo 17 has no API for resolving review threads or editing review comments;
+  OpenGit uses a PostgreSQL resolve overlay and delete+recreate for edits.
+- Actions are read-only unless you run and register the optional Forgejo Runner.
+- Commit history, webhook delivery history and some secondary settings sections are
+  still not exposed.
+- OpenGit is pre-1.0: the v0.6.0 rename is a breaking identifier change for existing
+  deployments; see [REBRAND.md](REBRAND.md).

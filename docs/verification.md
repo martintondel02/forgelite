@@ -39,6 +39,7 @@ Verified end to end:
 10. The repository code explorer was browser-QAed against a mock BFF (50/50 checks: refs, lazy tree, README, blob highlighting, deep links, binary/404/retry, light/dark, 430 px). Issue metadata editing (13/13 checks), settings/tokens/webhooks/admin UI (SSR smoke) and inline comment edit/delete wire paths are covered by API/UI tests.
 11. **OpenGit rebrand (v0.6.0):** all product/package/deployment identifiers were renamed from ForgeLite; the live shell, demo, docs and real-Forgejo browser smoke were re-run after the rename (11/11 checks). Migration notes are in `docs/REBRAND.md`.
 12. A disposable real Forgejo 17.0.3 instance (SQLite, reverse-proxy API identity) plus the real live BFF and a mock OIDC issuer passed an 11/11 headless-browser smoke on 2026-12-15: dashboard data, code tree/blob deep links, command-palette file search, PR list/detail, issues + metadata editor, user profile, settings profile/tokens, admin overview and repository webhooks. The same pass found and fixed the SPA fallback bug that returned JSON 404s for dotted `/blob/**` deep links. A runner-backed Actions pass is still pending (runner binary/registration not part of this environment).
+13. **Real Forgejo OIDC login** (not the mock issuer) was exercised after the rebrand: discovery, JWKS, id_token signature/issuer/audience/nonce, Forgejo login + consent, callback, server-side session and the live dashboard all succeeded. This confirms the local/production Forgejo OAuth application path in `docs/runbooks/local-dev.md` and `deploy/README.md`.
 
 ### Security hardening after independent audit
 
@@ -56,9 +57,9 @@ The disposable instance, browser-equivalent test script, secrets and test data w
 
 ## Not yet verified
 
-- A browser-level PR/issue/notification/search pass against a real Forgejo instance with a registered runner. The contracts are covered by unit/integration tests and mocked-BFF browser QA, but the final end-to-end run needs a real forge.
-- Webhook relay, settings, cross-repo file search and runner registration.
-- Forgejo Runner jobs; the Compose runner profile needs registration and a runtime.
-- Public-edge header spoofing from a real external network; unit/static coverage exists, and the Compose/API trust boundary is implemented.
-- A browser-based visual QA pass of the live dashboard, PR and Actions routes. The live code compiles and mocked-fetch tests cover the client contracts, but no browser automation was run in this environment.
-- Independent security review/pen-test and production load test.
+- Runner-backed Actions end-to-end: a real Forgejo Runner registering and executing a workflow, plus rerun/cancel/dispatch mutations.
+- A full production Compose boot (Caddy ACME/TLS, DNS, firewall, SSH) on a real host; the configuration is statically validated and the production image is CI-smoke-tested.
+- Public-edge `X-WEBAUTH-*` spoofing from a genuinely external network; the trust boundary and Caddy header stripping are implemented and unit/static checked.
+- Native Forgejo thread resolve/edit APIs (the BFF overlay and delete+recreate remain until upstream APIs exist).
+- Commit history, webhook delivery history and cross-repo file search.
+- Independent external penetration test and production load test.
