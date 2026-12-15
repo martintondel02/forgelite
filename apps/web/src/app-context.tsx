@@ -29,6 +29,28 @@ export interface AppCapabilities {
   markReady?: boolean;
   reactions?: boolean;
   mergeCli?: boolean;
+  /** Edit/delete thread comments (no live endpoint yet). */
+  threadEditing?: boolean;
+  /** Draft inline threads are local until the review is submitted. */
+  pendingDraftThreads?: boolean;
+}
+
+/** Inline comment attached to a create-review request. */
+export interface PullReviewInlineComment {
+  path: string;
+  body: string;
+  side: 'new' | 'old';
+  line: number;
+  startLine?: number;
+}
+
+/** Anchor for replying to a persisted inline review thread. */
+export interface PullThreadAnchor {
+  id: string;
+  path: string;
+  side: 'new' | 'old';
+  line: number;
+  startLine?: number;
 }
 
 export type PullActionVerdict = 'approve' | 'request_changes' | 'comment';
@@ -36,7 +58,13 @@ export type PullActionMergeStrategy = 'merge' | 'squash' | 'rebase';
 
 /** Persistence bridge the reused pull-request screens call in live mode. */
 export interface PullActions {
-  submitReview: (pr: PullRequest, verdict: PullActionVerdict, body: string) => Promise<void>;
+  /** `comments` carries inline comments drafted on the Files changed tab. */
+  submitReview: (
+    pr: PullRequest,
+    verdict: PullActionVerdict,
+    body: string,
+    comments?: PullReviewInlineComment[],
+  ) => Promise<void>;
   merge: (
     pr: PullRequest,
     strategy: PullActionMergeStrategy,
@@ -44,6 +72,8 @@ export interface PullActions {
   ) => Promise<void>;
   setState: (pr: PullRequest, state: 'open' | 'closed', comment?: string) => Promise<void>;
   addComment: (pr: PullRequest, body: string) => Promise<void>;
+  replyToThread: (pr: PullRequest, thread: PullThreadAnchor, body: string) => Promise<void>;
+  resolveThread: (pr: PullRequest, threadId: string, resolved: boolean) => Promise<void>;
 }
 
 /**

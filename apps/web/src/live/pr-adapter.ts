@@ -9,6 +9,7 @@ import type {
   PullRequestSummary as LivePullRequestSummary,
   PullReview,
   PullReviewer,
+  PullReviewThread,
   PullTimelineItem,
   RepoSummary,
 } from '@forgelite/shared';
@@ -24,6 +25,7 @@ import type {
   User,
 } from '../types.ts';
 import { hueFor, initialsFor } from './names.ts';
+import { mapPullThreads } from './thread-adapter.ts';
 
 /* Note: `.ts` extensions keep this module importable by Node's native test
  * runner as well as Vite/tsc (`allowImportingTsExtensions` is enabled). */
@@ -327,8 +329,7 @@ export function mapPullDetail(source: LivePullRequestDetail, repoId: string): Pu
     ...summary,
     body: source.body,
     comments: buildTimeline(source),
-    /* Inline review threads are not part of the phase-1 BFF contract. */
-    reviewThreads: [],
+    reviewThreads: mapPullThreads(source.threads),
     checks: source.checks.map(mapCheck),
     diff: source.files.map(mapDiffFile),
     commits: source.commits.map(mapCommit),
@@ -354,6 +355,7 @@ function collectFromSources(
   summaries: Array<Pick<LivePullRequestSummary, 'author' | 'reviewers' | 'assignees'>>,
   timeline: PullTimelineItem[] = [],
   reviews: PullReview[] = [],
+  threads: PullReviewThread[] = [],
 ): User[] {
   const users = new Map<string, User>();
 
@@ -362,6 +364,10 @@ function collectFromSources(
     if (actor.author) pushUser(users, mapPullActor(actor.author));
   }
   for (const review of reviews) pushUser(users, mapPullActor(review.author));
+  for (const thread of threads) {
+    for (const comment of thread.comments) pushUser(users, mapPullActor(comment.author));
+    if (thread.resolvedBy) pushUser(users, mapPullActor(thread.resolvedBy));
+  }
 
   for (const item of summaries) {
     for (const reviewer of item.reviewers) pushUser(users, mapFallbackUser(reviewer.login));
@@ -378,5 +384,10 @@ export function collectUsersFromSummaries(
 }
 
 export function collectUsersFromDetail(detail: LivePullRequestDetail): User[] {
-  return collectFromSources([detail], detail.timeline, detail.reviews);
+  return collectFromSources(
+    [detail],
+    detail.timeline,
+    detail.reviews,
+    Array.isArray(detail.threads) ? detail.threads : [],
+  );
 }

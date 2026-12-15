@@ -25,7 +25,7 @@ export function isLiveDashboardPath(pathname: string): boolean {
 export function isLiveServedPath(pathname: string): boolean {
   if (isLiveDashboardPath(pathname)) return true;
   const path = pathname.replace(/\/+$/, '');
-  return /^\/repos\/[^/]+\/[^/]+\/(?:pulls|pull\/\d+(?:\/(?:conversation|commits|checks|files))?|actions|actions\/runs\/[^/]+)$/.test(
+  return /^\/repos\/[^/]+\/[^/]+\/(?:pulls|pull\/\d+(?:\/(?:conversation|commits|checks|files))?|issues(?:\/\d+)?|actions|actions\/runs\/[^/]+)$/.test(
     path,
   );
 }

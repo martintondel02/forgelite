@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { setCsrfToken } from '../src/live/api.ts';
 import {
   createPullComment,
+  createPullThreadReply,
   fetchPullDetail,
   fetchPullList,
   fetchRepos,
   mergePullRequest,
+  resolvePullThread,
   submitPullReview,
   updatePullState,
 } from '../src/live/pulls-api.ts';
@@ -121,6 +123,84 @@ test('submitPullReview posts the shared request with the CSRF header', async () 
     body: 'Please add a fallback path.',
   });
   assert.equal(calls[0]?.headers.Authorization, undefined);
+});
+
+test('submitPullReview forwards draft inline comments with the review', async () => {
+  setCsrfToken('csrf-abc');
+  queued.push(new Response(null, { status: 204 }));
+  await submitPullReview('nimbus-labs', 'nimbus', 142, {
+    event: 'COMMENT',
+    body: 'One naming nit.',
+    comments: [
+      {
+        path: 'src/transport/quic.rs',
+        body: 'Please name this constant.',
+        side: 'new',
+        line: 42,
+        startLine: 40,
+      },
+    ],
+  });
+  assert.equal(calls[0]?.url, '/api/repos/nimbus-labs/nimbus/pulls/142/reviews');
+  assert.deepEqual(calls[0]?.body, {
+    event: 'COMMENT',
+    body: 'One naming nit.',
+    comments: [
+      {
+        path: 'src/transport/quic.rs',
+        body: 'Please name this constant.',
+        side: 'new',
+        line: 42,
+        startLine: 40,
+      },
+    ],
+  });
+});
+
+test('createPullThreadReply posts the reply anchor and body', async () => {
+  setCsrfToken('csrf-abc');
+  queued.push(jsonResponse(200, { number: 142 }));
+  await createPullThreadReply('nimbus-labs', 'nimbus', 142, 'thread-17', {
+    body: 'Good catch, fixed.',
+    path: 'src/transport/quic.rs',
+    side: 'old',
+    line: 40,
+    startLine: 38,
+  });
+  assert.equal(calls[0]?.method, 'POST');
+  assert.equal(
+    calls[0]?.url,
+    '/api/repos/nimbus-labs/nimbus/pulls/142/threads/thread-17/replies',
+  );
+  assert.deepEqual(calls[0]?.body, {
+    body: 'Good catch, fixed.',
+    path: 'src/transport/quic.rs',
+    side: 'old',
+    line: 40,
+    startLine: 38,
+  });
+  assert.equal(calls[0]?.headers['X-CSRF-Token'], 'csrf-abc');
+});
+
+test('resolvePullThread posts the resolved flag and encodes the thread id', async () => {
+  setCsrfToken('csrf-abc');
+  queued.push(
+    jsonResponse(200, {
+      threadId: 'thread/17',
+      resolved: true,
+      resolvedBy: { login: 'kenji-s', name: 'Kenji Sato', avatarUrl: '' },
+      resolvedAt: '2026-12-14T11:00:00.000Z',
+    }),
+  );
+  const result = await resolvePullThread('nimbus-labs', 'nimbus', 142, 'thread/17', true);
+  assert.equal(result.resolved, true);
+  assert.equal(calls[0]?.method, 'POST');
+  assert.equal(
+    calls[0]?.url,
+    '/api/repos/nimbus-labs/nimbus/pulls/142/threads/thread%2F17/resolve',
+  );
+  assert.deepEqual(calls[0]?.body, { resolved: true });
+  assert.equal(calls[0]?.headers['X-CSRF-Token'], 'csrf-abc');
 });
 
 test('mergePullRequest posts the merge strategy and branch preference', async () => {

@@ -7,6 +7,12 @@ import { LiveActionsView } from './actions/actions-view';
 import { LiveDashboard } from './LiveDashboard';
 import { LiveHeader } from './LiveHeader';
 import { LivePullWorkspace } from './LivePullWorkspace';
+import { LiveIssuesWorkspace } from './issues';
+import { LiveNotificationInbox, NotificationBell } from './command/LiveNotificationInbox';
+import {
+  LiveCommandPalette,
+  useCommandPaletteShortcut,
+} from './command/LiveCommandPalette';
 import { isLiveDashboardPath } from './config';
 import { forgejoVersionLabel } from './identity';
 import { useLiveSession } from './session';
@@ -30,9 +36,13 @@ export function LiveShell({
   const user = session.user;
   const instance = session.instance;
 
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [route, setRoute] = useState<Route>(() =>
     parseRoute(window.location.pathname, window.location.search, window.location.hash),
   );
+
+  useCommandPaletteShortcut(() => setCommandOpen(true));
 
   useEffect(() => {
     const sync = () =>
@@ -87,7 +97,11 @@ export function LiveShell({
       ? `${route.owner}/${route.repo} · Pull requests`
       : route.view === 'repo-pull' && route.owner && route.repo
         ? `${route.owner}/${route.repo} · #${route.prNumber ?? ''}`
-        : route.view === 'repo-actions' && route.owner && route.repo
+        : route.view === 'repo-issues' && route.owner && route.repo
+          ? `${route.owner}/${route.repo} · Issues`
+          : route.view === 'repo-issue' && route.owner && route.repo
+            ? `${route.owner}/${route.repo} · Issue #${route.issueNumber ?? ''}`
+            : route.view === 'repo-actions' && route.owner && route.repo
           ? `${route.owner}/${route.repo} · Actions`
           : route.view === 'repo-run' && route.owner && route.repo
             ? `${route.owner}/${route.repo} · Run #${route.runId ?? ''}`
@@ -100,9 +114,10 @@ export function LiveShell({
 
   const isDashboard = route.view === 'home' || isLiveDashboardPath(window.location.pathname);
   const isPullRoute = route.view === 'repo-pulls' || route.view === 'repo-pull';
+  const isIssueRoute = route.view === 'repo-issues' || route.view === 'repo-issue';
   const isActionsRoute = route.view === 'repo-actions' || route.view === 'repo-run';
   const repoLabel =
-    (isPullRoute || isActionsRoute) && route.owner && route.repo
+    (isPullRoute || isIssueRoute || isActionsRoute) && route.owner && route.repo
       ? `${route.owner}/${route.repo}`
       : undefined;
   const contextLabel = repoLabel;
@@ -117,6 +132,8 @@ export function LiveShell({
         onSignOut={session.signOut}
         signingOut={session.signingOut}
         context={contextLabel}
+        notificationBell={<NotificationBell onOpen={() => setNotificationsOpen(true)} />}
+        onOpenCommand={() => setCommandOpen(true)}
       />
 
       {session.signOutError && (
@@ -143,6 +160,19 @@ export function LiveShell({
             theme={theme}
             onToggleTheme={onToggleTheme}
             user={user}
+          />
+        ) : isIssueRoute && route.owner && route.repo ? (
+          <LiveIssuesWorkspace
+            owner={route.owner}
+            repo={route.repo}
+            number={route.view === 'repo-issue' ? route.issueNumber : undefined}
+            onOpenIssue={(number) =>
+              navigate(`/repos/${route.owner}/${route.repo}/issues/${number}`)
+            }
+            onBackToList={() => navigate(`/repos/${route.owner}/${route.repo}/issues`)}
+            onIssueCreated={(number) =>
+              navigate(`/repos/${route.owner}/${route.repo}/issues/${number}`)
+            }
           />
         ) : isActionsRoute && repoLabel ? (
           <LiveActionsView
@@ -185,6 +215,32 @@ export function LiveShell({
           </span>
         </div>
       </footer>
+
+      <LiveNotificationInbox
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        onNavigate={(href) => {
+          setNotificationsOpen(false);
+          if (href.startsWith('/')) navigate(href);
+          else window.location.assign(href);
+        }}
+      />
+
+      <LiveCommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={(href) => {
+          setCommandOpen(false);
+          if (href.startsWith('/')) navigate(href);
+          else window.location.assign(href);
+        }}
+        onToggleTheme={onToggleTheme}
+        onSignOut={session.signOut}
+        onOpenNotifications={() => {
+          setCommandOpen(false);
+          setNotificationsOpen(true);
+        }}
+      />
     </div>
   );
 }

@@ -43,6 +43,8 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
     deleteThreadComment,
     toggleReaction,
     hasReacted,
+    capabilities,
+    draftThreadIds,
   } = usePR();
   const { pushToast } = useApp();
   const [showResolved, setShowResolved] = useState(false);
@@ -53,6 +55,9 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
   const resolved = thread.resolved;
   const comments = thread.comments;
   const commentsVisible = resolved ? showResolved : !collapsed;
+  /* Draft inline comments only exist locally until the review is submitted. */
+  const isDraft =
+    capabilities.pendingDraftThreads && (thread.draft === true || draftThreadIds.includes(thread.id));
 
   function handleCopyLink() {
     const url = `${window.location.origin}${window.location.pathname}#discussion-${thread.id}`;
@@ -89,7 +94,15 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
           </span>
         )}
         <div className="pr-thread__actions">
-          {!resolved && (
+          {isDraft && (
+            <span
+              className="live-mode-chip live-mode-chip--inline"
+              title="This inline comment is part of your review draft and will be published when you submit the review."
+            >
+              Draft
+            </span>
+          )}
+          {!resolved && !isDraft && (
             <button
               type="button"
               className="pr-thread__menu-trigger"
@@ -117,29 +130,24 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
             <button type="button" className="menu-item" onClick={handleCopyLink}>
               <LinkIcon /> Copy link
             </button>
-            {resolved ? (
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  resolveThread(thread.id, false);
-                  pushToast({ title: 'Thread reopened', variant: 'info' });
-                }}
-              >
-                <MessageSquareReply /> Unresolve conversation
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="menu-item"
-                onClick={() => {
-                  resolveThread(thread.id, true);
-                  pushToast({ title: 'Conversation resolved', variant: 'success' });
-                }}
-              >
-                <Check /> Resolve conversation
-              </button>
-            )}
+            {!isDraft &&
+              (resolved ? (
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => resolveThread(thread.id, false)}
+                >
+                  <MessageSquareReply /> Unresolve conversation
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="menu-item"
+                  onClick={() => resolveThread(thread.id, true)}
+                >
+                  <Check /> Resolve conversation
+                </button>
+              ))}
           </Dropdown>
         </div>
       </div>
@@ -204,20 +212,22 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
                       <>
                         <Markdown content={comment.body} compact />
                         <div className="pr-comment__foot">
-                          <ReactionBar
-                            reactions={comment.reactions}
-                            hasReacted={(emoji) => hasReacted(`${reactionKey}:${emoji}`)}
-                            onToggle={(emoji) =>
-                              toggleReaction({
-                                key: `${reactionKey}:${emoji}`,
-                                kind: 'thread',
-                                threadId: thread.id,
-                                commentId: comment.id,
-                                emoji,
-                              })
-                            }
-                          />
-                          {own && (
+                          {capabilities.reactions && !isDraft && (
+                            <ReactionBar
+                              reactions={comment.reactions}
+                              hasReacted={(emoji) => hasReacted(`${reactionKey}:${emoji}`)}
+                              onToggle={(emoji) =>
+                                toggleReaction({
+                                  key: `${reactionKey}:${emoji}`,
+                                  kind: 'thread',
+                                  threadId: thread.id,
+                                  commentId: comment.id,
+                                  emoji,
+                                })
+                              }
+                            />
+                          )}
+                          {own && capabilities.threadEditing && !isDraft && (
                             <div className="pr-comment__actions">
                               <button
                                 type="button"
@@ -247,7 +257,7 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
             })}
           </div>
 
-          {!resolved && (
+          {!resolved && !isDraft && (
             <div className="pr-thread__reply">
               {replyOpen ? (
                 <CommentComposer
@@ -264,7 +274,6 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
                       createdAt: new Date().toISOString(),
                     });
                     setReplyOpen(false);
-                    pushToast({ title: 'Reply added', variant: 'success' });
                   }}
                   onCancel={() => setReplyOpen(false)}
                 />

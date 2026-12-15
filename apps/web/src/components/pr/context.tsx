@@ -20,6 +20,10 @@ export interface PRCapabilities {
   markReady: boolean;
   reactions: boolean;
   mergeCli: boolean;
+  /** Edit/delete thread comments; false in live until the BFF supports it. */
+  threadEditing: boolean;
+  /** Draft threads are published with the review; hide live-only actions. */
+  pendingDraftThreads: boolean;
 }
 
 export const DEFAULT_PR_CAPABILITIES: PRCapabilities = {
@@ -29,6 +33,8 @@ export const DEFAULT_PR_CAPABILITIES: PRCapabilities = {
   markReady: true,
   reactions: true,
   mergeCli: true,
+  threadEditing: true,
+  pendingDraftThreads: false,
 };
 
 export function resolvePRCapabilities(
@@ -41,6 +47,8 @@ export function resolvePRCapabilities(
     markReady: capabilities?.markReady !== false,
     reactions: capabilities?.reactions !== false,
     mergeCli: capabilities?.mergeCli !== false,
+    threadEditing: capabilities?.threadEditing !== false,
+    pendingDraftThreads: capabilities?.pendingDraftThreads === true,
   };
 }
 

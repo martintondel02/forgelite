@@ -18,6 +18,10 @@ import { getRepoById } from '../data/repos';
 import { prPath } from '../lib/router';
 import { uid } from '../lib/utils';
 import {
+  draftThreadsToReviewComments,
+  threadReplyAnchor,
+} from '../live/thread-adapter';
+import {
   Avatar,
   Badge,
   Button,
@@ -158,6 +162,10 @@ function PRDetailScreen({
   const [mergeStrategy, setMergeStrategy] = useState<'merge' | 'squash' | 'rebase'>('merge');
   const [closeOpen, setCloseOpen] = useState(false);
   const [draftThreadIds, setDraftThreadIds] = useState<string[]>([]);
+  const draftThreads = pr.reviewThreads.filter(
+    (thread) => thread.draft === true || draftThreadIds.includes(thread.id),
+  );
+  const effectiveDraftThreadIds = draftThreads.map((thread) => thread.id);
   const [rerunning, setRerunning] = useState<Set<string>>(() => new Set());
   const [reacted, setReacted] = useState<Set<string>>(() => new Set());
   const timers = useRef<number[]>([]);
@@ -191,28 +199,42 @@ function PRDetailScreen({
 
   const addThread = useCallback(
     (thread: ReviewThread, mode: 'comment' | 'review') => {
+      const nextThread: ReviewThread = pullActions ? { ...thread, draft: true } : thread;
       updatePr((current) => ({
         ...current,
-        reviewThreads: [thread, ...current.reviewThreads],
+        reviewThreads: [nextThread, ...current.reviewThreads],
         updatedAt: new Date().toISOString(),
       }));
-      if (mode === 'review') {
-        setDraftThreadIds((current) => [...current, thread.id]);
-        setReviewOpen(true);
-        pushToast({
-          title: 'Comment added to your review',
-          description: 'Submit your review to publish it with the rest of your feedback.',
-          variant: 'info',
-        });
+      if (mode === 'review' || pullActions) {
+        /*
+         * Review comments are persisted when the review is submitted. In live
+         * mode a standalone inline comment has the same draft lifecycle, so it
+         * is queued for the next review instead of pretending to save now.
+         */
+        setDraftThreadIds((current) => [...current, nextThread.id]);
+        if (mode === 'review') {
+          setReviewOpen(true);
+          pushToast({
+            title: 'Comment added to your review',
+            description: 'Submit your review to publish it with the rest of your feedback.',
+            variant: 'info',
+          });
+        } else {
+          pushToast({
+            title: 'Inline comment saved to your review draft',
+            description: 'Submit your review to publish it with the rest of your feedback.',
+            variant: 'info',
+          });
+        }
       } else {
         pushToast({
           title: 'Comment added',
-          description: `A thread was started on ${thread.filePath}.`,
+          description: `A thread was started on ${nextThread.filePath}.`,
           variant: 'success',
         });
       }
     },
-    [updatePr, pushToast],
+    [updatePr, pushToast, pullActions],
   );
 
   const updateThread = useCallback(
@@ -230,12 +252,18 @@ function PRDetailScreen({
 
   const replyToThread = useCallback(
     (threadId: string, comment: ReviewComment) => {
-      updateThread(threadId, (thread) => ({
-        ...thread,
-        comments: [...thread.comments, comment],
+      const thread = pr.reviewThreads.find((entry) => entry.id === threadId);
+      updateThread(threadId, (current) => ({
+        ...current,
+        comments: [...current.comments, comment],
       }));
+      if (pullActions && thread) {
+        void pullActions.replyToThread(pr, threadReplyAnchor(thread), comment.body);
+        return;
+      }
+      pushToast({ title: 'Reply added', variant: 'success' });
     },
-    [updateThread],
+    [updateThread, pullActions, pr, pushToast],
   );
 
   const resolveThread = useCallback(
@@ -246,12 +274,21 @@ function PRDetailScreen({
         resolvedBy: resolved ? currentUser.login : undefined,
         resolvedAt: resolved ? new Date().toISOString() : undefined,
       }));
+      if (pullActions) {
+        void pullActions.resolveThread(pr, threadId, resolved);
+        return;
+      }
+      pushToast({
+        title: resolved ? 'Conversation resolved' : 'Thread reopened',
+        variant: resolved ? 'success' : 'info',
+      });
     },
-    [updateThread, currentUser.login],
+    [updateThread, currentUser.login, pullActions, pr, pushToast],
   );
 
   const editThreadComment = useCallback(
     (threadId: string, commentId: string, body: string) => {
+      if (!capabilities.threadEditing) return;
       updateThread(threadId, (thread) => ({
         ...thread,
         comments: thread.comments.map((comment) =>
@@ -259,11 +296,12 @@ function PRDetailScreen({
         ),
       }));
     },
-    [updateThread],
+    [updateThread, capabilities.threadEditing],
   );
 
   const deleteThreadComment = useCallback(
     (threadId: string, commentId: string) => {
+      if (!capabilities.threadEditing) return;
       updatePr((current) => ({
         ...current,
         reviewThreads: current.reviewThreads
@@ -276,7 +314,7 @@ function PRDetailScreen({
         updatedAt: new Date().toISOString(),
       }));
     },
-    [updatePr],
+    [updatePr, capabilities.threadEditing],
   );
 
   const hasReacted = useCallback((key: string) => reacted.has(key), [reacted]);
@@ -327,6 +365,7 @@ function PRDetailScreen({
   const submitReview = useCallback(
     (verdict: ReviewVerdict, body: string) => {
       const state = VERDICT_STATES[verdict];
+      const draftComments = draftThreadsToReviewComments(draftThreads);
       updatePr((current) => {
         const now = new Date().toISOString();
         const exists = current.reviewers.some(
@@ -376,7 +415,7 @@ function PRDetailScreen({
       setDraftThreadIds([]);
       if (pullActions) {
         /* Persisted by the live workspace; it refreshes the detail on settle. */
-        void pullActions.submitReview(pr, verdict, body);
+        void pullActions.submitReview(pr, verdict, body, draftComments);
         return;
       }
       pushToast({
@@ -393,7 +432,7 @@ function PRDetailScreen({
         variant: verdict === 'approve' ? 'success' : verdict === 'request_changes' ? 'danger' : 'info',
       });
     },
-    [updatePr, currentUser.login, pushToast, pullActions, pr],
+    [updatePr, currentUser.login, pushToast, pullActions, pr, draftThreads],
   );
 
   const merge = useCallback(
@@ -694,7 +733,7 @@ function PRDetailScreen({
       setMergeOpen(true);
     },
     openClose: () => setCloseOpen(true),
-    draftThreadIds,
+    draftThreadIds: effectiveDraftThreadIds,
     navigateTab,
   };
 

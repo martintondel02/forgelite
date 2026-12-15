@@ -31,6 +31,8 @@ import {
   type PullActionMergeStrategy,
   type PullActionVerdict,
   type PullActions,
+  type PullReviewInlineComment,
+  type PullThreadAnchor,
 } from '../app-context';
 import { clearLiveUsers, registerLiveUsers } from '../data/users';
 import { Button, EmptyState, Skeleton, ToastViewport } from '../components/ui';
@@ -39,10 +41,12 @@ import { DetailSkeleton, PullRequestDetailView } from '../views/PullRequestDetai
 import { ApiError, errorMessage } from './api';
 import {
   createPullComment,
+  createPullThreadReply,
   fetchPullDetail,
   fetchPullList,
   fetchRepos,
   mergePullRequest,
+  resolvePullThread,
   submitPullReview,
   updatePullState,
 } from './pulls-api';
@@ -69,12 +73,18 @@ import { uid } from '../lib/utils';
 
 const LIVE_CAPABILITIES: AppCapabilities = {
   createPullRequest: false,
-  inlineComments: false,
+  /* Inline threads are now backed by the BFF: draft comments persist with the
+   * review, replies/resolve go through the thread endpoints. */
+  inlineComments: true,
   rerunChecks: false,
   editPullMetadata: false,
   markReady: false,
   reactions: false,
   mergeCli: false,
+  /* No edit/delete thread-comment endpoint yet. */
+  threadEditing: false,
+  /* Draft inline threads are local until the review is submitted. */
+  pendingDraftThreads: true,
 };
 
 const REVIEW_EVENTS: Record<PullActionVerdict, 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'> = {
@@ -366,10 +376,31 @@ export function LivePullWorkspace({
 
   /* --------------------------- mutations ------------------------------ */
   const refreshDetail = useCallback(
-    async (target: Repo, number: number): Promise<void> => {
+    async (
+      target: Repo,
+      number: number,
+      options: { preserveDrafts?: boolean } = {},
+    ): Promise<void> => {
       const detail = await fetchPullDetail(target.owner, target.name, number);
       registerLiveUsers(collectUsersFromDetail(detail));
-      setPulls((current) => upsertPull(current, mapPullDetail(detail, target.id)));
+      const mapped = mapPullDetail(detail, target.id);
+      setPulls((current) => {
+        const previous = current.find(
+          (entry) => entry.repoId === target.id && entry.number === number,
+        );
+        const drafts =
+          options.preserveDrafts === false
+            ? []
+            : (previous?.reviewThreads.filter((thread) => thread.draft === true) ?? []);
+        const withDrafts =
+          drafts.length > 0
+            ? {
+                ...mapped,
+                reviewThreads: [...drafts, ...mapped.reviewThreads],
+              }
+            : mapped;
+        return upsertPull(current, withDrafts);
+      });
     },
     [],
   );
@@ -381,14 +412,17 @@ export function LivePullWorkspace({
 
   const pullActions = useMemo<PullActions>(
     () => ({
-      async submitReview(pull, verdict, body) {
+      async submitReview(pull, verdict, body, comments?: PullReviewInlineComment[]) {
         const target = repoForPull(pull);
         if (!target) return;
+        let submitted = false;
         try {
           await submitPullReview(target.owner, target.name, pull.number, {
             event: REVIEW_EVENTS[verdict],
             body,
+            ...(comments && comments.length > 0 ? { comments } : {}),
           });
+          submitted = true;
           pushToast({
             title:
               verdict === 'approve'
@@ -412,7 +446,9 @@ export function LivePullWorkspace({
           });
         } finally {
           try {
-            await refreshDetail(target, pull.number);
+            /* On success the server now owns the threads (drafts are gone);
+             * on failure keep the unsubmitted draft threads on screen. */
+            await refreshDetail(target, pull.number, { preserveDrafts: !submitted });
           } catch {
             /* The toast above already explained the failure. */
           }
@@ -497,6 +533,60 @@ export function LivePullWorkspace({
         } catch (error) {
           pushToast({
             title: 'Your comment wasn’t posted',
+            description: errorMessage(error),
+            variant: 'danger',
+          });
+        } finally {
+          try {
+            await refreshDetail(target, pull.number);
+          } catch {
+            /* keep the toast */
+          }
+        }
+      },
+
+      async replyToThread(pull, thread: PullThreadAnchor, body) {
+        const target = repoForPull(pull);
+        if (!target) return;
+        try {
+          await createPullThreadReply(target.owner, target.name, pull.number, thread.id, {
+            body,
+            path: thread.path,
+            side: thread.side,
+            line: thread.line,
+            startLine: thread.startLine,
+          });
+          pushToast({ title: 'Reply added', variant: 'success' });
+        } catch (error) {
+          pushToast({
+            title: 'Your reply wasn’t posted',
+            description: errorMessage(error),
+            variant: 'danger',
+          });
+        } finally {
+          try {
+            await refreshDetail(target, pull.number);
+          } catch {
+            /* keep the toast */
+          }
+        }
+      },
+
+      async resolveThread(pull, threadId, resolved) {
+        const target = repoForPull(pull);
+        if (!target) return;
+        try {
+          await resolvePullThread(target.owner, target.name, pull.number, threadId, resolved);
+          pushToast({
+            title: resolved ? 'Conversation resolved' : 'Conversation reopened',
+            description: 'Saved to Forgejo.',
+            variant: resolved ? 'success' : 'info',
+          });
+        } catch (error) {
+          pushToast({
+            title: resolved
+              ? 'Couldn’t resolve the conversation'
+              : 'Couldn’t reopen the conversation',
             description: errorMessage(error),
             variant: 'danger',
           });

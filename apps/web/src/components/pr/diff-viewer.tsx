@@ -121,15 +121,25 @@ function InlineComposer({
   onCancel: () => void;
   fileLevel?: boolean;
 }) {
+  const { capabilities } = usePR();
+  const draft = capabilities.pendingDraftThreads;
   return (
     <div className="pr-thread-row pr-thread-row--composer">
       <CommentComposer
         compact
         autoFocus
-        submitLabel={fileLevel ? 'Comment on file' : 'Add single comment'}
-        secondaryLabel={fileLevel ? 'Add to review' : 'Start a review'}
+        submitLabel={
+          draft ? 'Save draft comment' : fileLevel ? 'Comment on file' : 'Add single comment'
+        }
+        secondaryLabel={
+          draft ? 'Save & start review' : fileLevel ? 'Add to review' : 'Start a review'
+        }
         placeholder={fileLevel ? 'Comment on this file' : 'Leave an inline comment'}
-        hint="Markdown supported · Ctrl+Enter to submit · Esc to cancel"
+        hint={
+          draft
+            ? 'Draft — published when you submit your review · Ctrl+Enter to save · Esc to cancel'
+            : 'Markdown supported · Ctrl+Enter to submit · Esc to cancel'
+        }
         onSubmit={(body) => onSubmit(body, 'comment')}
         onSecondary={(body) => onSubmit(body, 'review')}
         onCancel={onCancel}

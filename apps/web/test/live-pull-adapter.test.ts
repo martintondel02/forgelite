@@ -156,6 +156,7 @@ function detail(overrides: Partial<PullRequestDetail> = {}): PullRequestDetail {
     ],
     canMerge: true,
     mergeBlockers: [],
+    threads: [],
     ...overrides,
   } as PullRequestDetail;
 }
@@ -222,6 +223,46 @@ test('mapPullDetail maps body, timeline, reviews, files, commits and checks', ()
 
   assert.equal(mapped.checks[0]?.duration, '—');
   assert.equal(mapped.checks[0]?.conclusion, 'success');
+});
+
+test('mapPullDetail maps inline review threads and their users', () => {
+  const mapped = mapPullDetail(
+    detail({
+      threads: [
+        {
+          id: 'thread-3',
+          path: 'src/transport/quic.rs',
+          side: 'new',
+          line: 5,
+          hunkHeader: '@@ -1,3 +1,4 @@',
+          fileLevel: false,
+          state: 'open',
+          resolved: false,
+          comments: [
+            {
+              id: 77,
+              reviewId: null,
+              author: { login: 'priya-d', name: 'Priya Deshmukh', avatarUrl: '/avatars/priya-d' },
+              body: 'Can this be a constant?',
+              createdAt: '2026-12-14T09:30:00.000Z',
+              path: 'src/transport/quic.rs',
+              side: 'new',
+              line: 5,
+              startLine: null,
+              diffHunk: null,
+              resolved: false,
+            },
+          ],
+        },
+      ],
+    }),
+    '42',
+  );
+  assert.equal(mapped.reviewThreads.length, 1);
+  assert.equal(mapped.reviewThreads[0]?.id, 'thread-3');
+  assert.equal(mapped.reviewThreads[0]?.comments[0]?.body, 'Can this be a constant?');
+  /* Thread participants are registered in the live user directory. */
+  assert.equal(user('priya-d').name, 'Priya Deshmukh');
 });
 
 test('server merge blockers override the prototype derivation', () => {

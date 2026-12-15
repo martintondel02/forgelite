@@ -29,6 +29,15 @@ test('pull request list and detail tabs are live-served', () => {
   }
 });
 
+test('issues list and detail are live-served', () => {
+  for (const path of [
+    '/repos/nimbus-labs/nimbus/issues/',
+    '/repos/nimbus-labs/nimbus/issues/42',
+  ]) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
 test('actions list and run detail are live-served', () => {
   for (const path of [
     '/repos/nimbus-labs/nimbus/actions',
@@ -43,9 +52,9 @@ test('actions list and run detail are live-served', () => {
 test('unwired or malformed routes are not live-served', () => {
   for (const path of [
     '/repos/nimbus-labs/nimbus',
-    '/repos/nimbus-labs/nimbus/issues',
     '/repos/nimbus-labs/nimbus/commit/deadbeef',
     '/repos/nimbus-labs/nimbus/actions/runs',
+    '/repos/nimbus-labs/nimbus/issues/not-a-number',
     '/repos/nimbus-labs/nimbus/actions/runs/12/logs',
     '/repos/nimbus-labs/nimbus/pull/not-a-number',
     '/admin',

@@ -1,0 +1,271 @@
+/* ==================================================================
+   ForgeLite · live Issues slice
+   Supplementary styles only. Everything visual is layered on top of the
+   prototype's `issues.css` classes so the live surface matches the design
+   exactly; these rules add the live-only affordances (refresh banners,
+   server pagination, closed-issue timeline events, inline errors) and never
+   use anything but design-system tokens.
+   ================================================================== */
+
+.li-state-card {
+  width: 100%;
+  max-width: 620px;
+  margin: 18px auto 0;
+}
+
+/* --------------------------- Inline banners ------------------------ */
+.li-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger-border);
+  border-radius: 9px;
+  background: var(--danger-soft);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.li-banner > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--danger);
+}
+.li-banner__action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+.li-banner__action:hover {
+  text-decoration: underline;
+}
+
+/* --------------------------- Refresh hint -------------------------- */
+.li-refreshing {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-quaternary);
+  font-size: 10px;
+}
+.li-refreshing svg {
+  width: 11px;
+  height: 11px;
+  animation: spin 1s linear infinite;
+}
+
+/* ----------------------------- Skeletons --------------------------- */
+.li-rows-skeleton .li-skeleton-row {
+  align-items: center;
+  pointer-events: none;
+}
+.li-skeleton-row .issue-row__main {
+  gap: 8px;
+}
+.li-skeleton-head {
+  align-items: flex-start;
+}
+.li-skeleton-composer {
+  padding: 14px;
+}
+.li-skeleton-composer .skeleton {
+  min-height: 58px;
+}
+
+/* --------------------------- Load more ----------------------------- */
+.li-load-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+.li-load-more__count {
+  color: var(--text-quaternary);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+/* ----------------------- Timeline: closed event -------------------- */
+.li-event {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+.li-event__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--purple-soft);
+  color: var(--purple);
+}
+.li-event__icon svg {
+  width: 12px;
+  height: 12px;
+}
+.li-event__text strong {
+  color: var(--text-secondary);
+  font-weight: 560;
+}
+
+/* --------------------------- Composer error ------------------------ */
+.li-composer-error {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-bottom: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.li-composer-error svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+/* Read-only sidebar people are not links in the live slice. */
+.li-side-person {
+  cursor: default;
+}
+
+/* --------------------------- New issue modal ----------------------- */
+.li-new-issue {
+  gap: 16px;
+}
+
+.li-form-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--danger-border);
+  border-radius: 7px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.li-form-error > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-top: 1px;
+}
+.li-form-error__code {
+  flex: none;
+  align-self: center;
+  padding: 1px 5px;
+  border: 1px solid var(--danger-border);
+  border-radius: 4px;
+  font-size: 9px;
+}
+
+.li-new-issue__preview {
+  min-height: 155px;
+  max-height: 280px;
+  overflow: auto;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-subtle);
+}
+.li-new-issue__preview .markdown {
+  font-size: 12.5px;
+}
+
+/* ----------------------------- Responsive -------------------------- */
+@media (max-width: 760px) {
+  /* Three header actions (filter, refresh, new issue) need a second row on
+     phones; give the filter shortcut the first row and never clip controls. */
+  .issues-head__actions {
+    flex-wrap: wrap;
+  }
+  .issues-shortcuts {
+    flex: 1 1 100%;
+  }
+
+  .issues-summary__hint {
+    display: none;
+  }
+  .li-load-more__count {
+    display: none;
+  }
+
+  /* The prototype toolbar assumed the search field could share a row with the
+     filter selects; with a live label+sort pair that clips at phone widths.
+     Give the search its own row and let the filters keep their intrinsic
+     width instead of shrinking and clipping inside the overflow-hidden panel. */
+  .issues-toolbar__right {
+    flex: 1 1 100%;
+    width: 100%;
+    row-gap: 6px;
+  }
+  .issues-search {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .issues-filters {
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 520px) {
+  .issues-filters {
+    width: 100%;
+  }
+  .issues-filter {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+  .issues-filter select {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 620px) {
+  /* Global tooltips are centred and `nowrap`; in the issue detail they can
+     extend the document by a few pixels on phones (their layout offsets count
+     even before hover). Touch layouts have no hover affordance, so hide the
+     pseudo-tooltips and keep the accessible `aria-label` on the buttons. */
+  .issue-detail-page .tip::before,
+  .issue-detail-page .tip::after,
+  .issues-page .tip::before,
+  .issues-page .tip::after {
+    display: none;
+  }
+
+  .li-banner {
+    flex-wrap: wrap;
+  }
+  .li-banner__action {
+    margin-left: 23px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .li-refreshing svg {
+    animation: none;
+  }
+}

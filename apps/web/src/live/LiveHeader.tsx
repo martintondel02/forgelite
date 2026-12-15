@@ -1,4 +1,5 @@
-import { LogOut, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { LogOut, Moon, Search, ShieldCheck, Sun } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { ForgeLiteUser, InstanceInfo } from '@forgelite/shared';
 import { Badge, Button, IconButton } from '../components/ui';
 import { forgejoVersionLabel, LiveAvatar, LiveBrand } from './identity';
@@ -17,6 +18,8 @@ export function LiveHeader({
   onSignOut,
   signingOut,
   context,
+  notificationBell,
+  onOpenCommand,
 }: {
   user: ForgeLiteUser;
   instance: InstanceInfo | null;
@@ -26,6 +29,8 @@ export function LiveHeader({
   signingOut: boolean;
   /** Optional breadcrumb, e.g. `owner/repo` on pull-request routes. */
   context?: string;
+  notificationBell?: ReactNode;
+  onOpenCommand?: () => void;
 }) {
   return (
     <header className="global-header live-header">
@@ -49,6 +54,16 @@ export function LiveHeader({
         </div>
 
         <div className="live-header__right">
+          {notificationBell}
+          {onOpenCommand && (
+            <IconButton
+              icon={Search}
+              label="Search"
+              tip="Search (⌘K)"
+              size="sm"
+              onClick={onOpenCommand}
+            />
+          )}
           <IconButton
             icon={theme === 'dark' ? Sun : Moon}
             label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}

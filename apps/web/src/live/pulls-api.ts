@@ -1,13 +1,15 @@
 import type {
   CreatePullCommentRequest,
-  CreatePullReviewRequest,
+  CreatePullReviewRequestWithComments,
   MergePullRequestRequest,
   MergePullRequestResponse,
   PullCommentResponse,
   PullRequestDetail,
   PullRequestListResponse,
+  PullThreadReplyRequest,
   RepoListResponse,
   RepoSummary,
+  ResolvePullThreadResponse,
 } from '@forgelite/shared';
 import { apiRequest } from './api.ts';
 
@@ -64,11 +66,43 @@ export function submitPullReview(
   owner: string,
   repo: string,
   number: number,
-  request: CreatePullReviewRequest,
+  request: CreatePullReviewRequestWithComments,
 ): Promise<PullRequestDetail | undefined> {
   return apiRequest<PullRequestDetail | undefined>(
     `${pullPath(owner, repo, number)}/reviews`,
     { method: 'POST', body: request },
+  );
+}
+
+function threadPath(owner: string, repo: string, number: number, threadId: string): string {
+  return `${pullPath(owner, repo, number)}/threads/${encode(threadId)}`;
+}
+
+/** Reply to a persisted inline review thread (returns the refreshed detail). */
+export function createPullThreadReply(
+  owner: string,
+  repo: string,
+  number: number,
+  threadId: string,
+  request: PullThreadReplyRequest,
+): Promise<PullRequestDetail> {
+  return apiRequest<PullRequestDetail>(`${threadPath(owner, repo, number, threadId)}/replies`, {
+    method: 'POST',
+    body: request,
+  });
+}
+
+/** Resolve or unresolve a persisted inline review thread. */
+export function resolvePullThread(
+  owner: string,
+  repo: string,
+  number: number,
+  threadId: string,
+  resolved: boolean,
+): Promise<ResolvePullThreadResponse> {
+  return apiRequest<ResolvePullThreadResponse>(
+    `${threadPath(owner, repo, number, threadId)}/resolve`,
+    { method: 'POST', body: { resolved } },
   );
 }
 

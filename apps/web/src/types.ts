@@ -196,6 +196,8 @@ export interface ReviewThread {
   resolvedAt?: string;
   /** Set when it's a file-level comment. */
   fileLevel?: boolean;
+  /** Live-mode: local draft that will be published with the next review. */
+  draft?: boolean;
 }
 
 export type TimelineType =

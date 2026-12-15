@@ -58,10 +58,12 @@ origin.
 | `GET /api/repos` | Live repository index (`RepoListResponse` → `RepoSummary[]`). |
 | `GET /api/repos/:owner/:repo/pulls?state=all` | PR list (`PullRequestListResponse`); fetched once per visit so all state-tab counts are real. |
 | `GET /api/repos/:owner/:repo/pulls/:number` | PR detail (`PullRequestDetail`). |
-| `POST …/pulls/:number/reviews` | Submit review (`CreatePullReviewRequest`). |
+| `POST …/pulls/:number/reviews` | Submit review (`CreatePullReviewRequestWithComments`); inline draft comments travel in `comments`. |
 | `POST …/pulls/:number/merge` | Merge (`MergePullRequestRequest`). |
 | `POST …/pulls/:number/comments` | Conversation comment (`CreatePullCommentRequest`). |
 | `PATCH …/pulls/:number` | Close/reopen (`{ state: 'open' | 'closed' }`). |
+| `POST …/pulls/:number/threads/:threadId/replies` | Reply to an inline review thread. |
+| `POST …/pulls/:number/threads/:threadId/resolve` | Resolve/unresolve an inline review thread. |
 | `GET /api/repos/:owner/:repo/actions/runs` | Actions run list (`limit`/`page`/`status`). |
 | `GET /api/repos/:owner/:repo/actions/runs/:runId` | Run detail: jobs, steps, status. |
 | `GET …/actions/runs/:runId/jobs/:jobId/logs` | Job/step log text (read-only). |
@@ -131,13 +133,21 @@ with a live adapter and persistence bridge:
     optional comment) and reopen, conversation comments;
   - after every mutation the detail is re-fetched from the BFF and the cached
     PR replaced with server truth; failures surface as danger toasts.
+- **Inline review threads are live.** Detail `threads` map to the prototype
+  thread cards (stable server ids, comments, side/line/startLine/hunk/file-level,
+  resolved state/resolver/time). The inline composer creates draft threads;
+  submitting a review sends them as `comments` on the create-review request and
+  the refreshed detail shows the persisted threads. Replies go through the
+  replies endpoint and resolve/unresolve through the resolve endpoint; both are
+  optimistic with error toasts and a server refresh. Drafts survive unrelated
+  refreshes and are labelled "Draft" (they publish with the review); thread
+  edit/delete is hidden because there is no endpoint for it.
 - **Capabilities keep unbacked controls honest.** Live mode hides prototype
   controls without an endpoint instead of pretending to persist: PR creation,
   reviewer/assignee/label/milestone/linked-issue editing, "ready for review",
-  check re-runs, reactions, the `forge pr merge` CLI hint and inline review
-  thread creation/resolution. The Files changed tab shows a small
-  "inline comments aren't wired yet — this diff is read-only" note. Real
-  conversation comments and review summaries are still saved.
+  check re-runs, reactions, the `forge pr merge` CLI hint and thread
+  comment edit/delete. Real conversation comments, inline threads, reviews and
+  resolves are saved.
 - Real Forgejo actors (author, reviewers, timeline authors, session user) are
   registered in the existing user directory, so prototype `Avatar`/`UserLink`
   render real names and avatar URLs (with generated fallbacks).
@@ -154,6 +164,7 @@ src/live/
   api.ts           typed same-origin client, ApiError, CSRF, apiRequest
   pulls-api.ts     GET repos/pulls/detail + review/merge/comment/state mutations
   pr-adapter.ts    @forgelite/shared DTOs → prototype view models (pure)
+  thread-adapter.ts inline review threads → prototype threads; drafts → review comments
   names.ts         initials/hue helpers
   useLiveQuery.ts  minimal fetch/abort/retry state primitive
   theme.ts         shared theme storage + Shift+D (matches demo)
@@ -188,16 +199,19 @@ npm test -w @forgelite/web
 Coverage: logout fallback chain, session-expiry event discipline (401 probe
 silent, API 401 emits once), `fetchRepos` envelope unwrapping, PR list/detail
 URLs and encoded owner/repo, review/merge/comment/PATCH method + body + CSRF
-header, and the DTO→prototype adapter (timeline order, comment counts, merge
-blockers, diff/commit/check mapping, user-directory registration).
+header, review comments and thread reply/resolve wire shapes, live-served route
+matching, and the DTO→prototype adapters (timeline order, comment counts, merge
+blockers, diff/commit/check and inline-thread mapping, user-directory
+registration).
 
 ## Remaining parity work
 
 Live: session, dashboard, PR list/detail, review, merge, close/reopen,
-conversation comments, and the Actions run list/run detail/job logs (read-only:
-no dispatch, re-run or cancel yet). Still demo-only: repository/code, issues,
+conversation comments, inline review threads (draft+review submission,
+replies, resolve), and the Actions run list/run detail/job logs (read-only: no
+dispatch, re-run or cancel yet). Still demo-only: repository/code, issues,
 settings and instance admin. Next steps: PR creation, reviewer/metadata
-editing, inline threads once the BFF exposes them, Actions mutations, Forgejo
-web-URL routing for commit/issue links, SSE for logs/notifications, and
+editing, thread comment edit/delete once the BFF exposes it, Actions mutations,
+Forgejo web-URL routing for commit/issue links, SSE for logs/notifications, and
 eventually replacing `useLiveQuery` with TanStack Query plus an
 OpenAPI-generated client (see `docs/FORGELITE_PRODUCTION_SPEC.md` §5.9).
