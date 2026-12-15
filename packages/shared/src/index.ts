@@ -120,3 +120,14 @@ export * from './actions.js'
 export * from './threads.js'
 export * from './issues.js'
 export * from './search.js'
+export type ForgeLiteUserProfile = {
+  user: ForgeLiteUser
+  bio: string | null
+  company: string | null
+  location: string | null
+  website: string | null
+  followers: number
+  following: number
+  publicRepos: number
+  repositories: RepoSummary[]
+}

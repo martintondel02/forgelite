@@ -59,3 +59,29 @@ export interface CreateIssueCommentRequest {
 export interface EditIssueStateRequest {
   state: IssueState
 }
+
+/** Repository label catalogue for issue metadata editing. */
+export interface IssueLabelOption {
+  id: number
+  name: string
+  color: string
+  description: string | null
+}
+
+/** Repository milestone catalogue for issue metadata editing. */
+export interface IssueMilestoneOption {
+  id: number
+  title: string
+  state: 'open' | 'closed'
+  dueOn?: string
+}
+
+/** Replace the editable metadata of an issue; omitted fields are untouched. */
+export interface PatchIssueMetadataRequest {
+  /** Label names (preferred) or numeric label ids. */
+  labels?: Array<string | number>
+  /** Logins. */
+  assignees?: string[]
+  /** Milestone id, or null to clear. */
+  milestone?: number | null
+}

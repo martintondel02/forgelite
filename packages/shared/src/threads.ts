@@ -69,3 +69,13 @@ export interface ResolvePullThreadResponse {
   resolvedBy?: PullActor
   resolvedAt?: string
 }
+
+export interface EditPullThreadCommentRequest {
+  body: string
+}
+
+export interface DeletePullThreadCommentResponse {
+  threadId: string
+  commentId: number
+  deleted: boolean
+}
