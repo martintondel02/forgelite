@@ -56,7 +56,7 @@ export function SubmitReviewModal({ open, onClose }: { open: boolean; onClose: (
     setBody('');
   }, [open]);
 
-  const requiresBody = verdict === 'request_changes';
+  const requiresBody = verdict !== 'approve';
   const canSubmit = !requiresBody || body.trim().length > 0;
 
   function handleSubmit() {
