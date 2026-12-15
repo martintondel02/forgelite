@@ -11,11 +11,11 @@ This page records what was actually exercised while building the foundation. It 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` (web, API, shared) | exit 0 |
-| `npm test` | 97 tests passed (91 API + 6 web) |
+| `npm test` | 213 tests passed (143 API + 70 web; 3 opt-in live-Postgres tests skipped) |
 | `npm run build` | web + API build successfully; demo SPA is the default local build |
 | `VITE_LIVE_API=true npm run build -w @forgelite/web` | live SPA builds; separate `LiveRoot-*.js` chunk |
-| `python3 deploy/scripts/validate-deployment.py` | 180 checks passed |
-| GitHub Actions CI (`main`) | success: typecheck, 97 tests, demo + live builds, production-image build/smoke, deployment validator |
+| `python3 deploy/scripts/validate-deployment.py` | 197 checks passed |
+| GitHub Actions CI (`main`) | success: typecheck, 143 API + 70 web tests, demo + live builds, production-image build/smoke, deployment validator |
 | Podman production image build | success; live SPA hashed bundle + separate `LiveRoot-*.js` chunk; scoped prod dependencies |
 | Container runtime smoke | user `node` (UID 1000), `/api/health` 200 with upstream unavailable, SPA 200, JSON 404 for unknown API paths |
 
@@ -34,14 +34,15 @@ Verified end to end:
 5. `GET /api/dashboard` returned real counts and commit activity from a seeded repository.
 6. `GET /api/repos/testadmin/demo/overview`, `/tree`, `/file`, `/raw` and `/api/notifications` returned real Forgejo data through the session.
 7. `GET /api/health` / `/api/ready` stayed healthy while the upstream was reachable; `/api/health/upstream` reported the Forgejo version.
+8. A BFF boot against real PostgreSQL 17 created `forgelite_session`, returned `/api/ready` 200 with `sessionStore: "ok"`, and served health while Forgejo was unavailable.
 
 The disposable instance, browser-equivalent test script, secrets and test data were removed after verification and are not in this repository.
 
 ## Not yet verified
 
-- Full PR/review/merge, Actions log streaming, webhook relay and settings against a real Forgejo instance.
-- PostgreSQL-backed BFF sessions (in-memory development store is current).
+- A browser-level PR review/merge and Actions log pass against a real Forgejo instance with a registered runner. The API contracts are covered by unit/integration tests, and the UI compiles in live mode, but no browser automation was run here.
+- Inline review comments/threads, webhook relay, settings and runner registration.
 - Forgejo Runner jobs; the Compose runner profile needs registration and a runtime.
 - Public-edge header spoofing from a real external network; unit/static coverage exists, and the Compose/API trust boundary is implemented.
-- A browser-based visual QA pass of the live dashboard. The live code compiles and the session/dashboard HTTP flow was exercised, but no browser automation was run in this environment.
+- A browser-based visual QA pass of the live dashboard, PR and Actions routes. The live code compiles and mocked-fetch tests cover the client contracts, but no browser automation was run in this environment.
 - Independent security review/pen-test and production load test.

@@ -83,12 +83,14 @@ VITE_LIVE_API=true npm run dev:web
 - [x] Production monorepo, shared contracts, CI
 - [x] Existing high-craft prototype preserved and buildable
 - [x] BFF foundation: id_token-only OIDC, sessions, Forgejo client, core API
-- [x] Live web path: sign-in, session shell, real dashboard
-- [x] Deployment stack and runbooks
+- [x] Live web path: sign-in, session shell, real dashboard, PR review/merge and Actions run/log views
+- [x] PostgreSQL-backed sessions and deployment stack/runbooks
 - [ ] Repository explorer against real Forgejo data
-- [ ] Pull request review, inline comments, resolve and merge
+- [x] Pull request list/detail/diff, review submission, merge, close/reopen and conversation comments
+- [ ] Inline review comments, threads and resolve
 - [ ] Issues, notifications and command-palette search
-- [ ] Actions run view and log streaming
+- [x] Actions run list/detail and job/step log viewer (polling)
+- [ ] Actions live streaming, dispatch, rerun and cancel
 - [ ] Settings, PATs, webhooks, admin telemetry
 
 The checkbox list is intentionally honest: the foundation is being built before the full parity surface.
