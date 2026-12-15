@@ -1,7 +1,7 @@
 # Implementation status
 
 **Last updated:** 2026-12-15  
-**Phase:** production foundation (Phase 3 — inline review threads, issues, notifications, search)
+**Phase:** production foundation (Phase 4 — code explorer, issue metadata, inline edit/delete, People/Files search)
 **Target:** Forgejo 17.0.x during development, v18 stable / v19 LTS for GA  
 **Full plan:** [Production specification](FORGELITE_PRODUCTION_SPEC.md)
 
@@ -17,7 +17,7 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 
 ## What is verified locally
 
-- Full monorepo typecheck and build; 347 tests (195 API + 152 web, plus 3 opt-in live-Postgres tests that are skipped without a database); the static deployment validator (197 checks).
+- Full monorepo typecheck and build; 458 tests (230 API + 228 web, plus 3 opt-in live-Postgres tests that are skipped without a database); the static deployment validator (197 checks).
 - Production image build with Podman and a container runtime smoke test.
 - Full OIDC `id_token` login against a real Forgejo 17.0.3 instance, followed by authenticated `/api/session`, dashboard and repository tree/file/raw reads.
 - A real PostgreSQL 17 BFF session store: table bootstrap, readiness 200, durable session records, and opt-in integration tests.
@@ -27,17 +27,17 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 ## Next vertical slices
 
 1. **Repository explorer** — repository overview, refs, tree, file, README and real permissions.
-2. **PR inline review follow-up** — edit/delete comments and native resolve once Forgejo exposes an API; thread resolve currently uses the BFF PostgreSQL overlay.
-3. **Issue follow-up** — label/assignee/milestone editing, issue search refinements and notification filtering.
+2. **PR inline review follow-up** — native resolve once Forgejo exposes an API; edit is currently a BFF delete+recreate approximation; no comment history.
+3. **Issue follow-up** — finer notification filtering and saved issue searches.
 4. **Actions follow-up** — dependency graph, live/SSE log streaming, dispatch, rerun/cancel.
-5. **Settings and admin** — tokens, keys, webhooks, runner fleet and health.
+5. **Settings and admin** — profile/PATs, repository webhooks, runner fleet and health.
 6. **Hardening** — Playwright/browser QA, load and security tests, cache authorization, multi-replica session/rate-limit work.
 
 ## Known deliberate gaps
 
 - The web SPA is still on the prototype's custom router in demo mode; production data uses the live path.
 - The BFF uses PostgreSQL when `DATABASE_URL` is configured (Compose does); the in-memory store remains the local fallback.
-- Blame, whitespace filtering, webhook delivery history, cross-repo file search, Actions mutation commands and native review-thread resolve still need the BFF shims described in the spec.
+- Blame, whitespace filtering, webhook delivery history, cross-repo file search, Actions mutation commands, native review-thread resolve, commit history and settings/webhooks/admin still need work.
 - Forgejo's review-resolve endpoint is version-gated (v17 shim / v18+ native).
 - The demo prototype remains the design reference and is not yet deleted.
 
