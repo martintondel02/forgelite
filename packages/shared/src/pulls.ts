@@ -1,3 +1,5 @@
+import type { PullReviewThread } from './threads.js'
+
 /**
  * Pull request review/merge contracts shared by the ForgeLite BFF and SPA.
  *
@@ -171,6 +173,8 @@ export interface PullRequestDetail extends PullRequestSummary {
   reviews: PullReview[]
   timeline: PullTimelineItem[]
   checks: PullCheck[]
+  /** Inline review threads loaded from review comments plus the BFF resolve overlay. */
+  threads: PullReviewThread[]
   canMerge: boolean
   mergeBlockers: string[]
 }
