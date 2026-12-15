@@ -1,0 +1,9 @@
+node_modules
+dist
+.preview
+.npm-cache
+.npm-logs
+tsconfig.lead.json
+*.local
+.DS_Store
+npm-debug.log*

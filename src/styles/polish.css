@@ -1,0 +1,30 @@
+/* Cross-cutting integration polish, loaded after feature styles. */
+
+html,
+body {
+  overflow-x: clip;
+}
+
+/* The indeterminate progress bar animates beyond the viewport; contain it. */
+.global-progress {
+  overflow: hidden;
+}
+
+/* Chart tooltips are display-hidden until hover so they never contribute to
+   document width at narrow breakpoints. */
+.admin-chart__tooltip {
+  display: none;
+}
+.admin-chart__col:hover .admin-chart__tooltip,
+.admin-chart__col:focus-visible .admin-chart__tooltip {
+  display: block;
+}
+.admin-chart__col:first-child .admin-chart__tooltip {
+  left: 0;
+  transform: none;
+}
+.admin-chart__col:last-child .admin-chart__tooltip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
