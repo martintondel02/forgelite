@@ -15,8 +15,10 @@
 # ACME_EMAIL.
 #
 # Stock Caddy has no built-in rate limiter. Do NOT claim edge-level rate
-# limiting here: the ForgeLite BFF enforces per-user/IP/route limits for auth,
-# search, mutations and SSE (spec §6.5). Add a WAF/plugin only if needed.
+# limiting here: the ForgeLite BFF applies an in-memory fixed-window limiter
+# (strict limits on auth routes, plus a global authenticated /api/* read limit)
+# keyed on the client IP forwarded from this Caddy over the isolated proxy
+# network (spec §6.5). Add a WAF/plugin only if you need edge-level limits.
 # =============================================================================
 {
 	email {$ACME_EMAIL}

@@ -28,10 +28,12 @@ Exit code 0 when all checks pass, 1 otherwise.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 try:
@@ -50,6 +52,27 @@ def check(condition: object, message: str) -> None:
     CHECKS += 1
     if not condition:
         ERRORS.append(message)
+
+
+DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
+LATEST_RE = re.compile(r"(^|:)latest$")
+
+
+def check_image_reference(reference: str, where: str) -> None:
+    """Accept a pinned tag or a valid @sha256 digest; reject latest/malformed refs.
+
+    Production releases SHOULD pin digests, but a readable tag is allowed in the
+    reference stack (the release checklist replaces it). An invented or
+    malformed digest is always an error, and `:latest` is never allowed.
+    """
+    check(bool(reference), f"{where}: image reference is missing")
+    if not reference:
+        return
+    name, _, digest = reference.partition("@")
+    check(bool(name.strip()), f"{where}: image name is empty in {reference!r}")
+    if digest:
+        check(DIGEST_RE.fullmatch(digest) is not None, f"{where}: malformed image digest {digest!r}")
+    check(LATEST_RE.search(name) is None, f"{where}: image must not use the 'latest' tag: {reference!r}")
 
 
 def read(relative: str) -> str:
@@ -155,7 +178,7 @@ def check_compose() -> dict:
     check(compose.get("name") == "forgelite", "compose: top-level name must be 'forgelite' for stable volume names")
 
     services = compose.get("services", {}) or {}
-    for name in ("db", "forgejo", "forgejo-volume-init", "web", "caddy"):
+    for name in ("secrets-preflight", "db", "forgejo", "forgejo-volume-init", "web", "caddy"):
         check(name in services, f"compose: missing required service '{name}'")
 
     def image(name: str) -> str:
@@ -172,10 +195,7 @@ def check_compose() -> dict:
     check("runner" in (runner.get("profiles") or []), "compose: runner must be behind the 'runner' profile")
 
     for name, service in services.items():
-        check(
-            "sha256:" not in str(service.get("image", "")),
-            f"compose: service '{name}' must carry a readable tag, not an invented digest",
-        )
+        check_image_reference(str(service.get("image", "")), f"compose: service '{name}'")
 
     networks = compose.get("networks", {}) or {}
     api = networks.get("api", {}) or {}
@@ -184,12 +204,75 @@ def check_compose() -> dict:
     check("172.30.0.0/24" in subnets, "compose: 'api' network must use subnet 172.30.0.0/24")
     check((networks.get("data") or {}).get("internal") is True, "compose: 'data' network must be internal")
 
+    # Caddy <-> BFF isolation: private proxy network, fixed Caddy address, and
+    # the BFF must not be reachable from the public edge network.
+    proxy = networks.get("proxy", {}) or {}
+    check(proxy.get("internal") is True, "compose: 'proxy' network must be internal (Caddy <-> BFF only)")
+    proxy_subnets = [item.get("subnet") for item in ((proxy.get("ipam") or {}).get("config") or [])]
+    check("172.31.0.0/24" in proxy_subnets, "compose: 'proxy' network must use subnet 172.31.0.0/24")
+
+    caddy = services.get("caddy", {}) or {}
+    caddy_networks = caddy.get("networks") or {}
+    check("edge" in caddy_networks, "compose: Caddy must stay on the 'edge' network for ACME/Forgejo")
+    check(
+        (caddy_networks.get("proxy") or {}).get("ipv4_address") == "172.31.0.2",
+        "compose: Caddy must have the fixed address 172.31.0.2 on the 'proxy' network",
+    )
+
     web = services.get("web", {}) or {}
-    web_api = (web.get("networks") or {}).get("api") or {}
+    web_networks = web.get("networks") or {}
+    web_api = web_networks.get("api") or {}
     check(
         web_api.get("ipv4_address") == "172.30.0.10",
         "compose: the BFF must have the fixed address 172.30.0.10 on the 'api' network",
     )
+    check("proxy" in web_networks, "compose: the BFF must be reachable by Caddy on the 'proxy' network")
+    check("edge" not in web_networks, "compose: the BFF must NOT be on the public 'edge' network (Forgejo/runner could reach it)")
+    web_env = web.get("environment", {}) or {}
+    check(
+        web_env.get("TRUST_PROXY") == "172.31.0.2/32",
+        "compose: the BFF must trust X-Forwarded-For only from Caddy's 172.31.0.2/32",
+    )
+    check(
+        "proxy" not in ((services.get("forgejo") or {}).get("networks") or {}),
+        "compose: Forgejo must not be on the Caddy<->BFF proxy network",
+    )
+    check(
+        "proxy" not in ((services.get("runner") or {}).get("networks") or {}),
+        "compose: the runner must not be on the Caddy<->BFF proxy network",
+    )
+
+    # Fail-closed secret preflight: all six secrets validated before anything
+    # exposed starts.
+    preflight = services.get("secrets-preflight", {}) or {}
+    preflight_secrets = service_secret_names(preflight)
+    check(
+        preflight_secrets
+        == {
+            "postgres_password",
+            "forgejo_secret_key",
+            "forgejo_jwt_secret",
+            "forgelite_db_password",
+            "session_secret",
+            "oidc_client_secret",
+        },
+        "compose: secrets-preflight must receive all six secrets",
+    )
+    check(preflight.get("restart") == "no", "compose: secrets-preflight must be a one-shot service (restart: no)")
+    check(preflight.get("network_mode") == "none", "compose: secrets-preflight needs no network (network_mode: none)")
+    entrypoint_text = " ".join(str(part) for part in (preflight.get("entrypoint") or []))
+    check("preflight-secrets.sh" in entrypoint_text, "compose: secrets-preflight must run deploy/scripts/preflight-secrets.sh")
+    preflight_volumes = [str(volume) for volume in (preflight.get("volumes") or [])]
+    check(
+        any("preflight-secrets.sh" in volume and volume.endswith(":ro") for volume in preflight_volumes),
+        "compose: secrets-preflight must mount preflight-secrets.sh read-only",
+    )
+    for name in ("db", "forgejo", "web", "caddy"):
+        depends = (services.get(name) or {}).get("depends_on", {}) or {}
+        check(
+            (depends.get("secrets-preflight") or {}).get("condition") == "service_completed_successfully",
+            f"compose: service '{name}' must wait for secrets-preflight success",
+        )
 
     forgejo = services.get("forgejo", {}) or {}
     forgejo_env = forgejo.get("environment", {}) or {}
@@ -216,6 +299,10 @@ def check_compose() -> dict:
     check(
         forgejo_env.get("FORGEJO__oauth2__JWT_SECRET_URI") == "file:/run/secrets/forgejo_jwt_secret",
         "compose: Forgejo OAuth2 JWT secret must come from the documented JWT_SECRET_URI file: secret",
+    )
+    check(
+        forgejo_env.get("FORGEJO__oauth2__JWT_SIGNING_ALGORITHM") == "RS256",
+        "compose: Forgejo id_token signing algorithm must be pinned (RS256)",
     )
     check(
         not any(key.endswith("_FILE") for key in forgejo_env),
@@ -252,8 +339,8 @@ def check_compose() -> dict:
 
     web_volumes = [str(volume) for volume in (web.get("volumes") or [])]
     check(
-        "forgejo-repositories:/repositories:ro" in web_volumes,
-        "compose: the BFF must mount forgejo-repositories at /repositories read-only",
+        not any("forgejo-repositories" in volume for volume in web_volumes),
+        "compose: the BFF must not mount forgejo-repositories until a blame/index worker consumes it",
     )
     check(
         not any("forgejo-data" in volume for volume in web_volumes),
@@ -371,14 +458,17 @@ def check_dockerfile_and_context() -> None:
     check("WEB_DIST=/app/apps/web/dist" in dockerfile, "Dockerfile: WEB_DIST must point at the built SPA")
     check("apps/api/dist/server.js" in dockerfile, "Dockerfile: the image must start the built API server")
     check(re.search(r"(?m)^ENTRYPOINT ", dockerfile) is not None, "Dockerfile: a secret-mapping ENTRYPOINT is missing")
+    node_image_match = re.search(r"(?m)^ARG NODE_IMAGE=(\S+)$", dockerfile)
+    if node_image_match:
+        check_image_reference(node_image_match.group(1), "Dockerfile: ARG NODE_IMAGE")
     for line in dockerfile.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("#"):
-            continue  # comments document how to pin a real digest at release time
-        check(
-            "sha256:" not in stripped,
-            f"Dockerfile: do not invent image digests; pin real digests at release time: {stripped!r}",
-        )
+        tokens = line.strip().split()
+        if not tokens or tokens[0] == "#":
+            continue
+        if tokens[0].upper() == "FROM":
+            reference = next((token for token in tokens[1:] if not token.startswith("--")), "")
+            if "${" not in reference:
+                check_image_reference(reference, "Dockerfile: FROM")
 
     dockerignore = read(".dockerignore")
     for pattern in ("node_modules", ".env", "**/dist"):
@@ -393,6 +483,9 @@ def check_ci() -> None:
     workflow = load_yaml(".github/workflows/ci.yml")
     jobs = workflow.get("jobs", {}) or {}
     check("build" in jobs, "ci.yml: missing 'build' job")
+    check("production-image" in jobs, "ci.yml: missing 'production-image' build/smoke-test job")
+    check("deployment-config" in jobs, "ci.yml: missing 'deployment-config' validator job")
+
     build = jobs.get("build", {}) or {}
     steps = [step for step in (build.get("steps") or []) if isinstance(step, dict)]
     run_text = "\n".join(str(step.get("run", "")) for step in steps)
@@ -412,6 +505,35 @@ def check_ci() -> None:
         "ci.yml: the build job must not require a Docker daemon",
     )
 
+    image_job = jobs.get("production-image", {}) or {}
+    image_steps = [step for step in (image_job.get("steps") or []) if isinstance(step, dict)]
+    image_run_text = "\n".join(str(step.get("run", "")) for step in image_steps)
+    check(
+        "ubuntu-latest" in str(image_job.get("runs-on", "")),
+        "ci.yml: production-image job must run on ubuntu-latest",
+    )
+    check("docker build" in image_run_text, "ci.yml: production-image job must run 'docker build'")
+    check(
+        "docker run" in image_run_text and "/api/health" in image_run_text,
+        "ci.yml: production-image job must smoke-test the container health endpoint",
+    )
+    check(
+        "'/assets/'" in image_run_text or '"/assets/"' in image_run_text,
+        "ci.yml: production-image job must assert the static SPA bundle is served",
+    )
+    check(
+        "LiveRoot" in image_run_text and "node_modules/react" in image_run_text,
+        "ci.yml: production-image job must verify live-mode bundle and scoped production dependencies",
+    )
+
+    deploy_job = jobs.get("deployment-config", {}) or {}
+    deploy_steps = [step for step in (deploy_job.get("steps") or []) if isinstance(step, dict)]
+    deploy_run_text = "\n".join(str(step.get("run", "")) for step in deploy_steps)
+    check(
+        "validate-deployment.py" in deploy_run_text,
+        "ci.yml: deployment-config job must run deploy/scripts/validate-deployment.py",
+    )
+
 
 def check_scripts() -> None:
     shell = shutil.which("sh")
@@ -420,6 +542,7 @@ def check_scripts() -> None:
     for relative in (
         "deploy/docker-entrypoint.sh",
         "deploy/postgres/init/01-create-forgelite-db.sh",
+        "deploy/scripts/preflight-secrets.sh",
     ):
         check((ROOT / relative).is_file(), f"{relative}: file is missing")
         if (ROOT / relative).is_file():
@@ -431,6 +554,59 @@ def check_scripts() -> None:
             )
             check(result.returncode == 0, f"{relative}: shell syntax error: {result.stderr.strip()}")
 
+    # Functional test of the fail-closed secret preflight (good and bad input).
+    preflight = ROOT / "deploy/scripts/preflight-secrets.sh"
+    if not preflight.is_file():
+        return
+
+    good_secrets = {
+        "postgres_password": "correct-horse-battery-staple-1",
+        "forgejo_secret_key": "a" * 32,
+        "forgejo_jwt_secret": "A" * 20 + "-" + "b" * 11 + "_" + "c" * 10,  # 43 chars
+        "forgelite_db_password": "correct-horse-battery-staple-2",
+        "session_secret": "correct-horse-battery-staple-3",
+        "oidc_client_secret": "correct-horse-battery-staple-4",
+    }
+
+    def run_preflight(directory: Path, overrides: dict | None = None, remove: str | None = None) -> int:
+        values = dict(good_secrets)
+        if overrides:
+            values.update(overrides)
+        for name, value in values.items():
+            (directory / name).write_text(value, encoding="utf-8")
+        if remove:
+            (directory / remove).unlink()
+        env = dict(os.environ)
+        env["SECRETS_DIR"] = str(directory)
+        result = subprocess.run(
+            [shell, str(preflight)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        return result.returncode
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        check(run_preflight(tmp) == 0, "preflight-secrets.sh must accept valid secret files")
+        check(
+            run_preflight(tmp, overrides={"session_secret": "replace-with-openssl-rand-base64-48"}) != 0,
+            "preflight-secrets.sh must reject .env.example placeholders",
+        )
+        check(
+            run_preflight(tmp, overrides={"oidc_client_secret": ""}) != 0,
+            "preflight-secrets.sh must reject empty secrets",
+        )
+        check(
+            run_preflight(tmp, remove="postgres_password") != 0,
+            "preflight-secrets.sh must reject missing secret files",
+        )
+        check(
+            run_preflight(tmp, overrides={"forgejo_jwt_secret": "not-valid-base64+/="}) != 0,
+            "preflight-secrets.sh must reject a malformed Forgejo JWT secret",
+        )
+
 
 def check_docs() -> None:
     for relative in (
@@ -440,6 +616,37 @@ def check_docs() -> None:
     ):
         text = read(relative)
         check(bool(text.strip()), f"{relative}: must not be empty")
+
+    readme = read("deploy/README.md")
+    caddy = read("deploy/Caddyfile")
+    compose = read("deploy/compose.yaml")
+    # Health endpoint names must match the API routes.
+    check("/api/health/upstream" in readme, "README: must document /api/health/upstream")
+    check(
+        re.search(r"(?<!api)/health/upstream", readme) is None,
+        "README: /health/upstream is wrong; the BFF route is /api/health/upstream",
+    )
+    check(
+        "BFF process + BFF database" not in readme,
+        "README: /api/ready checks the session store, not a BFF database",
+    )
+    check("session store" in readme and "in-memory" in readme, "README: /api/ready claim must match the session-store implementation")
+    # Rate-limit claims must match the in-memory per-process limiter.
+    check(
+        "in-memory" in readme and "fixed-window" in readme,
+        "README: rate-limit claims must describe the actual in-memory limiter",
+    )
+    check(
+        "per-user/IP/route limits" not in caddy,
+        "Caddyfile: do not claim rate limiting beyond the BFF's in-memory limiter",
+    )
+    check("in-memory fixed-window" in caddy, "Caddyfile: rate-limit note must match the BFF implementation")
+    # JWT_SECRET role + algorithm pinning must be documented truthfully.
+    check("general signing secret" in readme, "README: JWT_SECRET must be documented as Forgejo's general signing secret")
+    check("RS256" in readme, "README: id_token signing algorithm pinning (RS256) must be documented")
+    # Digest pinning claims must allow (and validate) digests instead of banning them.
+    check("digest" in readme.lower(), "README: must document digest pinning")
+    check("@sha256:<digest>" in compose, "compose: must keep the replace-with-digest reminder for release pinning")
 
 
 def main() -> int:

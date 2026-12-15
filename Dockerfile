@@ -48,7 +48,9 @@ COPY apps ./apps
 RUN npm run build
 
 # ---------------------------------------------------------------------------
-# 2. Production dependency tree: no devDependencies, no build tooling.
+# 2. Production dependency tree for the BFF only: no devDependencies, no build
+#    tooling and no frontend-only packages (React, fonts, icon library, Vite).
+#    The SPA is prebuilt static output and needs no node_modules at runtime.
 # ---------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS prod-deps
 WORKDIR /app
@@ -58,11 +60,11 @@ COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY apps/api/package.json apps/api/package.json
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --workspace @forgelite/api --include-workspace-root
 
 # ---------------------------------------------------------------------------
-# 3. Minimal runtime image. Runs as the unprivileged node user (UID/GID 1000)
-#    so it can read the read-only Forgejo repository volume owned by UID 1000.
+# 3. Minimal runtime image. Runs as the unprivileged node user (UID/GID 1000);
+#    only the BFF production dependencies are installed.
 # ---------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS runtime
 LABEL org.opencontainers.image.title="ForgeLite web + BFF" \
@@ -83,7 +85,6 @@ COPY --from=build --chown=node:node /app/apps/api/dist ./apps/api/dist
 COPY --from=build --chown=node:node /app/apps/web/dist ./apps/web/dist
 COPY --chown=node:node package.json ./package.json
 COPY --chown=node:node apps/api/package.json ./apps/api/package.json
-COPY --chown=node:node apps/web/package.json ./apps/web/package.json
 COPY deploy/docker-entrypoint.sh /usr/local/bin/forgelite-entrypoint
 RUN chmod 0755 /usr/local/bin/forgelite-entrypoint
 

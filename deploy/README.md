@@ -6,8 +6,10 @@ Reference Docker Compose deployment for **profile 1 ("ForgeLite Box")** from
 
 - **Caddy 2** — public edge, automatic TLS for the two hostnames, compression,
   security headers, identity-header stripping, `/api` blocked on the Git host.
-  Stock Caddy has **no rate limiter**; the BFF enforces per-user/IP/route limits
-  (spec §6.5).
+  Stock Caddy has **no rate limiter**; the BFF applies an in-memory fixed-window
+  limiter (stricter limits on auth routes, plus a global authenticated `/api/*`
+  read limit) keyed on the client IP that Caddy forwards over an isolated
+  network (spec §6.5).
 - **Forgejo 17.0.3 (rootless)** — Git data, users, permissions, OAuth provider,
   Actions. Its HTTP/API port 3000 is never published; only SSH is public.
 - **ForgeLite web + BFF** — one image built from the repository root
@@ -34,10 +36,11 @@ Start by reading the security model below, then follow the quick start.
 - ~2 vCPU / 4 GB RAM / 40 GB disk for a small team. Repository and attachment
   growth is the main disk driver; monitor the `forgelite-forgejo-*` volumes.
 
-> Docker is **not** installed in the environment where this stack was authored,
-> so the files were validated statically (`python3
-> deploy/scripts/validate-deployment.py`). Run `docker compose config -q` on the
-> deployment host before the first start.
+> Docker is **not** installed in the environment where this stack was authored.
+> The files are validated statically by
+> `python3 deploy/scripts/validate-deployment.py`, and CI's `production-image`
+> job builds the image and smoke-tests the container (health + static SPA).
+> Run `docker compose config -q` on the deployment host before the first start.
 
 ---
 
@@ -55,12 +58,13 @@ cp ../.env.example .env
 $EDITOR .env
 
 # 2. Generate real secrets and paste them into .env. Never commit .env.
-openssl rand -base64 24   # POSTGRES_PASSWORD, FORGELITE_DB_PASSWORD,
-                          # OIDC_CLIENT_SECRET
+openssl rand -base64 24   # POSTGRES_PASSWORD, FORGELITE_DB_PASSWORD
 openssl rand -base64 48   # FORGEJO_SECRET_KEY, SESSION_SECRET
 # FORGEJO_JWT_SECRET must be unpadded URL-safe base64 of exactly 32 bytes;
 # Forgejo rejects other formats and would generate a conflicting key:
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+# OIDC_CLIENT_SECRET is NOT generated here: copy it from the Forgejo OAuth
+# application you create in step 2.2.
 
 # 3. Validate the rendered configuration (no daemon contact needed for config).
 docker compose config -q
@@ -73,8 +77,12 @@ docker compose ps
 docker compose logs -f forgejo web caddy
 ```
 
-When Caddy logs `certificate obtained successfully` for both hosts, continue
-with the one-time bootstrap.
+The one-shot `secrets-preflight` service validates all six secrets before
+`db`/`forgejo`/`web`/`caddy` start: missing, empty, `replace-with-*` or malformed
+JWT values abort the start with an actionable error
+(`docker compose logs secrets-preflight`). When Caddy logs
+`certificate obtained successfully` for both hosts, continue with the one-time
+bootstrap.
 
 ### 2.1 Create the Forgejo administrator
 
@@ -128,7 +136,8 @@ UI is ForgeLite at `https://APP_HOST`.
 
 | Network | Members | Exposure |
 | --- | --- | --- |
-| `forgelite-edge` | Caddy, web, forgejo, runner | Caddy publishes 80/443; nothing else publishes a port |
+| `forgelite-edge` | Caddy, forgejo, runner | Caddy publishes 80/443; nothing else publishes a port |
+| `forgelite-proxy` (internal, `172.31.0.0/24`) | Caddy at **172.31.0.2**, web | No internet route; only Caddy can reach the BFF |
 | `forgelite-api` (internal, `172.30.0.0/24`) | Forgejo (alias `forgejo-api`), web at **172.30.0.10** | No internet route. Forgejo accepts `X-WEBAUTH-USER` **only** from `172.30.0.10/32` |
 | `forgelite-data` (internal) | PostgreSQL, Forgejo | No internet route |
 
@@ -138,6 +147,14 @@ user inside Forgejo. It is therefore unprivileged (UID 1000), has
 identity only from the server-side session — never from browser-supplied
 headers. Caddy strips `X-WEBAUTH-USER/EMAIL/FULLNAME` on **both** hostnames as
 defence in depth, and the public Git host answers `404` for `/api/*`.
+
+The BFF is deliberately **not** attached to `forgelite-edge`: Forgejo, the
+runner and any other edge peer cannot reach it, and the BFF has no internet
+egress. Caddy reaches it only over `forgelite-proxy`, where Caddy has the fixed
+address `172.31.0.2`; `TRUST_PROXY=172.31.0.2/32` makes Fastify honour
+`X-Forwarded-For` only from that address, so rate-limit/log client IPs cannot be
+forged by other peers. If you change Caddy's proxy address, update `TRUST_PROXY`
+and the validator expectation together.
 
 The Forgejo web UI on `GIT_HOST` is reachable (it is required for OAuth login).
 If your policy forbids that, restrict it with an additional Caddy matcher or a
@@ -155,13 +172,14 @@ version as `unknown` until a service-account probe is implemented.
 | Volume | Contents | Mounted into |
 | --- | --- | --- |
 | `forgelite-forgejo-data` | `app.ini` (SECRET_KEY, DB password), SQLite fallback, LFS, attachments, queues, indexers, SSH host keys | Forgejo only |
-| `forgelite-forgejo-repositories` | bare Git repositories only | Forgejo (rw), web (ro) |
+| `forgelite-forgejo-repositories` | bare Git repositories only | Forgejo (rw) only; no BFF mount today |
 | `forgelite-postgres-data` | PostgreSQL data directory | db only |
 | `forgelite-caddy-data` / `-caddy-config` | TLS certificates/account, Caddy config | Caddy only |
 | `forgelite-runner-data` | runner registration + config | runner only |
 
-`forgejo-data` is **never** mounted into the BFF. The repository volume is
-mounted read-only there for the future blame/index worker; it is not writable.
+`forgejo-data` is **never** mounted into the BFF. The repository volume is not
+mounted into the BFF either: it is reserved for a future blame/index worker
+(spec Appendix C: mount it read-only only when that consumer exists).
 
 ### Secrets
 
@@ -174,12 +192,16 @@ mounted read-only there for the future blame/index worker; it is not writable.
   `FORGEJO__security__SECRET_KEY_URI`, `FORGEJO__oauth2__JWT_SECRET_URI`), and
   `deploy/docker-entrypoint.sh` maps `SESSION_SECRET_FILE` /
   `OIDC_CLIENT_SECRET_FILE` to the environment names the BFF expects.
-- The BFF entrypoint **fails closed** while a secret still begins with
-  `replace-with-`.
+- `secrets-preflight` validates **all six** secrets (non-empty, not
+  `replace-with-*`, correct JWT encoding) before `db`/`forgejo`/`web`/`caddy`
+  start. `deploy/docker-entrypoint.sh` additionally fails closed on the two BFF
+  secrets while a secret still begins with `replace-with-`.
 - `FORGEJO_JWT_SECRET` must be unpadded URL-safe base64 of exactly 32 bytes
   (`openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`); other encodings make
   Forgejo generate its own `JWT_SECRET`, which then conflicts with
-  `JWT_SECRET_URI` on the next boot.
+  `JWT_SECRET_URI` on the next boot. It is Forgejo's **general signing secret**
+  (CSRF/account-validation tokens), not the id_token key: OAuth2 id_token
+  signing is pinned to `RS256` with an asymmetric key kept in `forgejo-data`.
 - For production hardening, switch the top-level `secrets` sources to your
   secret manager (for example `file:` over root-owned files or an external
   secret provider) instead of environment-backed Compose secrets.
@@ -196,7 +218,9 @@ the demo app, which is the expected development default.
 
 ### Not in the base profile
 
-- No edge rate limiting (Caddy core has none; BFF enforces limits).
+- No edge rate limiting (Caddy core has none) and no shared/distributed limiter:
+  the BFF limiter is in-memory and per process (fine for the single-BFF profile;
+  a Redis/Valkey-backed limiter is a later step).
 - No object storage/MinIO (LFS/attachments use the data volume).
 - No Valkey/Redis (single BFF instance; in-memory sessions today).
 - No Kubernetes/HA. Forgejo is a single writable instance; do not scale the
@@ -213,15 +237,16 @@ docker compose ps                     # service health
 docker compose logs -f --tail=200 web forgejo caddy
 docker compose restart web            # e.g. after rotating a BFF secret
 docker compose exec web node -e "fetch('http://127.0.0.1:8787/api/health').then(r=>r.text()).then(console.log)"
+docker compose run --rm secrets-preflight   # re-validate secrets after editing deploy/.env
 ```
 
 ### Health endpoints (BFF)
 
 | Path | Meaning |
 | --- | --- |
-| `/api/health` | liveness; stays up even when Forgejo is down |
-| `/api/ready` | BFF process + BFF database only |
-| `/health/upstream` | Forgejo/API dependency health (dashboard/degraded UI) |
+| `/api/health` | liveness; 200 while the process serves, returns the **last cached** upstream snapshot and never awaits a Forgejo probe |
+| `/api/ready` | BFF process + its session store only (in-memory store today, always ok; a future Postgres store can return 503). Never depends on Forgejo |
+| `/api/health/upstream` | real Forgejo probe for dashboards/degraded UI; never used for load-balancer decisions |
 
 ### Verify the trust boundary
 
@@ -238,6 +263,9 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://GIT_HOST/api/v1/version
 
 # Browser-supplied identity headers must be ignored by the BFF.
 curl -sS -H 'X-WEBAUTH-USER: admin' https://APP_HOST/api/session
+
+# The BFF is isolated from the edge: Forgejo cannot reach it (expect failure).
+docker compose exec forgejo curl -sS --max-time 2 http://172.31.0.2:8787/api/health   && echo 'UNEXPECTED: BFF reachable from edge' || echo 'expected: BFF unreachable from edge'
 ```
 
 If the negative tests return `200`, stop and fix the network/trust settings
@@ -309,7 +337,7 @@ the commands, RPO/RTO targets and the restore checklist.
 | `OIDC_CLIENT_SECRET` | Rotate in Forgejo's OAuth app, update `.env`, `docker compose up -d web`. |
 | `POSTGRES_PASSWORD` | `ALTER ROLE` via `docker compose exec db psql`, update `.env`, recreate `db` and `forgejo` (the same secret backs Forgejo's DB connection). |
 | `FORGEJO_SECRET_KEY` | Do **not** rotate casually: it decrypts stored webhook/Actions/2FA secrets. Follow the Forgejo docs. |
-| `FORGEJO_JWT_SECRET` | Rotating invalidates OAuth tokens; re-run OAuth integration checks. |
+| `FORGEJO_JWT_SECRET` | Forgejo's general signing secret: rotation invalidates CSRF/account-validation tokens (users may need to re-submit forms/re-verify) but not id_tokens, which use the pinned RS256 key in `forgejo-data`. |
 
 After any change: `docker compose up -d --force-recreate <service>` so the
 secret bind mount is refreshed.
@@ -348,6 +376,7 @@ secret bind mount is refreshed.
 | `deploy/Caddyfile` | Edge routing, TLS, headers, compression, header stripping |
 | `deploy/docker-entrypoint.sh` | Maps Compose secret files to BFF env vars; placeholder guard |
 | `deploy/postgres/init/01-create-forgelite-db.sh` | First-boot creation of the BFF database/role |
+| `deploy/scripts/preflight-secrets.sh` | Fail-closed validation of all six secrets before services start |
 | `deploy/scripts/validate-deployment.py` | Static checks used by CI (no Docker daemon) |
 | `.env.example` | Every variable with safe placeholders (copy to `deploy/.env`) |
 | `Dockerfile` / `.dockerignore` | Multi-stage web+BFF image, non-root UID 1000 |

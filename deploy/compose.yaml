@@ -10,19 +10,27 @@
 #                                             └─▶ forgejo:3000  Git smart HTTP + OAuth
 #   git/SSH ──port 2222──────────────────────────▶ Forgejo internal SSH
 #
+#   proxy network (internal, 172.31.0.0/24): Caddy (fixed 172.31.0.2) ↔ BFF.
+#     The BFF is NOT attached to `edge`, so Forgejo, the runner and any other
+#     edge peer cannot reach it; only Caddy can. Fastify trusts X-Forwarded-For
+#     only from 172.31.0.2, so client IPs cannot be forged by edge peers.
 #   api network (internal, 172.30.0.0/24): BFF (fixed 172.30.0.10) ↔ Forgejo
 #     (alias forgejo-api). Forgejo honours reverse-proxy identity headers ONLY
 #     from 172.30.0.10, so the BFF is the only component that can act as a
 #     Forgejo user. Forgejo's HTTP/API port 3000 is never published.
 #   data network (internal): Forgejo ↔ PostgreSQL only.
-#   edge network: Caddy, web, forgejo, optional runner. ACME needs egress.
+#   edge network: Caddy, forgejo, optional runner. ACME needs egress.
 #
 # Storage split (spec Appendix C):
 #   forgejo-data ......... Forgejo only: app.ini (SECRET_KEY, DB password), LFS,
 #                          attachments, queues, indexers, SSH host keys.
-#   forgejo-repositories . Bare Git repos; writable for Forgejo, mounted
-#                          read-only into the BFF for the future blame/index
-#                          worker. forgejo-data is NEVER mounted into the BFF.
+#   forgejo-repositories . Bare Git repos, writable by Forgejo. It is NOT
+#                          mounted into the BFF until a blame/index worker
+#                          consumes it (then mount it read-only). forgejo-data
+#                          is NEVER mounted into the BFF.
+#
+# Startup ordering: `secrets-preflight` must succeed before db/forgejo/web/caddy
+# start. It validates every secret (non-empty, not a placeholder, JWT format).
 #
 # Images: the tags below are readable but not reproducible. Before production,
 # replace every upstream tag with an immutable digest, e.g.
@@ -43,6 +51,29 @@ x-logging: &default-logging
 
 services:
   # ---------------------------------------------------------------------------
+  # One-shot fail-closed secret check. Every other service waits for it, so a
+  # placeholder or missing secret stops `docker compose up` before any exposed
+  # container starts. Re-uses the pinned Forgejo rootless image for /bin/sh.
+  # ---------------------------------------------------------------------------
+  secrets-preflight:
+    image: codeberg.org/forgejo/forgejo:17.0.3-rootless # same digest as forgejo
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/opt/forgejo/preflight-secrets.sh"]
+    restart: "no"
+    read_only: true
+    logging: *default-logging
+    network_mode: "none"
+    secrets:
+      - postgres_password
+      - forgejo_secret_key
+      - forgejo_jwt_secret
+      - forgelite_db_password
+      - session_secret
+      - oidc_client_secret
+    volumes:
+      - ./scripts/preflight-secrets.sh:/opt/forgejo/preflight-secrets.sh:ro
+
+  # ---------------------------------------------------------------------------
   # PostgreSQL 17 — Forgejo database (the BFF gets a separate database on the
   # same server, created by the init script on first boot).
   # ---------------------------------------------------------------------------
@@ -50,6 +81,9 @@ services:
     image: postgres:17-alpine # replace tag with @sha256:<digest> for production
     restart: unless-stopped
     logging: *default-logging
+    depends_on:
+      secrets-preflight:
+        condition: service_completed_successfully
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deploy/.env}
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in deploy/.env}
@@ -106,6 +140,8 @@ services:
     # Rootless image: runs as UID/GID 1000; repo volume is prepared above.
     user: "1000:1000"
     depends_on:
+      secrets-preflight:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       forgejo-volume-init:
@@ -150,6 +186,10 @@ services:
       FORGEJO__security__INSTALL_LOCK: "true"
       FORGEJO__security__SECRET_KEY_URI: file:/run/secrets/forgejo_secret_key
       FORGEJO__oauth2__ENABLED: "true"
+      # Pin the id_token signing algorithm (default RS256). The asymmetric key
+      # lives in forgejo-data; JWT_SECRET below is Forgejo's general signing
+      # secret (CSRF/account-validation tokens), not the id_token key.
+      FORGEJO__oauth2__JWT_SIGNING_ALGORITHM: "RS256"
       FORGEJO__oauth2__JWT_SECRET_URI: file:/run/secrets/forgejo_jwt_secret
       # Private instance: admins invite users.
       FORGEJO__service__DISABLE_REGISTRATION: "true"
@@ -194,7 +234,8 @@ services:
   # ---------------------------------------------------------------------------
   # ForgeLite web (React SPA) + BFF (Fastify), built from the repository root
   # Dockerfile. Serves the built SPA from WEB_DIST; the BFF listens on 8787 and
-  # is only reachable through Caddy on the edge network.
+  # is reachable only from Caddy on the isolated `proxy` network. It is not on
+  # `edge` (Forgejo/runner cannot reach it) and has no internet egress.
   # ---------------------------------------------------------------------------
   web:
     build:
@@ -207,10 +248,11 @@ services:
     restart: unless-stopped
     init: true
     logging: *default-logging
-    # UID/GID 1000 matches rootless Forgejo so the read-only repo volume is
-    # readable; the image itself also runs as UID 1000 (node user).
+    # The image runs as the unprivileged node user (UID/GID 1000).
     user: "1000:1000"
     depends_on:
+      secrets-preflight:
+        condition: service_completed_successfully
       forgejo-volume-init:
         condition: service_completed_successfully
       forgejo:
@@ -232,20 +274,22 @@ services:
       SESSION_SECRET_FILE: /run/secrets/session_secret
       OIDC_REDIRECT_URI: https://${APP_HOST:?set APP_HOST in deploy/.env}/auth/callback
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
-      # Caddy is the only ingress; trust its X-Forwarded-For so BFF rate limits
-      # are per client IP rather than per Caddy container IP.
-      TRUST_PROXY: "true"
+      # Global authenticated /api read limiter (per session login, request.ip
+      # fallback). Auth routes have their own stricter limiters.
+      RATE_LIMIT_API_MAX_PER_MINUTE: ${RATE_LIMIT_API_MAX_PER_MINUTE:-300}
+      # Caddy is the only ingress and its address on the isolated proxy network
+      # is static. Trust X-Forwarded-For ONLY from that exact address so BFF
+      # rate-limit keys use the real client IP and cannot be forged by other
+      # edge peers. Fastify accepts an IP/CIDR string for trustProxy.
+      TRUST_PROXY: "172.31.0.2/32"
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TZ: ${TZ:-UTC}
     secrets:
       - session_secret
       - oidc_client_secret
-    volumes:
-      # Read-only bare Git repositories for the blame/index worker. NEVER mount
-      # forgejo-data here: it holds app.ini (SECRET_KEY, DB password) and LFS.
-      - forgejo-repositories:/repositories:ro
     networks:
-      edge: {}
+      # Only Caddy can reach the BFF, over the isolated proxy network.
+      proxy: {}
       api:
         ipv4_address: 172.30.0.10
     # Defence in depth for the highest-value service: unprivileged, no new
@@ -269,13 +313,17 @@ services:
   # ---------------------------------------------------------------------------
   # Caddy 2 — TLS for both hostnames, compression, security headers, identity
   # header stripping, and the Git-host /api block. Stock Caddy has NO rate
-  # limiter; per-user/IP/route limits are enforced by the BFF (spec §6.5).
+  # limiter; the BFF applies an in-memory fixed-window limiter on sensitive auth
+  # routes (placeholder for a shared store) keyed on the client IP it receives
+  # from this Caddy over the isolated proxy network (spec §6.5).
   # ---------------------------------------------------------------------------
   caddy:
     image: caddy:2-alpine # replace tag with @sha256:<digest>
     restart: unless-stopped
     logging: *default-logging
     depends_on:
+      secrets-preflight:
+        condition: service_completed_successfully
       web:
         condition: service_started
       forgejo:
@@ -294,7 +342,11 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     networks:
-      - edge
+      edge: {}
+      # Static address on the isolated proxy network: the BFF trusts
+      # X-Forwarded-For only from 172.31.0.2.
+      proxy:
+        ipv4_address: 172.31.0.2
     healthcheck:
       test:
         ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
@@ -377,6 +429,14 @@ networks:
   # Public edge: only Caddy publishes ports. ACME egress must work.
   edge:
     name: forgelite-edge
+  # Isolated Caddy ↔ BFF network. Internal: no route to the internet, and the
+  # BFF is not on `edge`, so only Caddy can reach it.
+  proxy:
+    name: forgelite-proxy
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
   # Dedicated BFF ↔ Forgejo API network. Internal: no route to the internet.
   # The BFF has a fixed address because Forgejo trusts exactly that address
   # for reverse-proxy identity headers.
