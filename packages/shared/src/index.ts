@@ -1,4 +1,14 @@
 /** Shared, transport-safe ForgeLite API contracts. */
+
+export type ApiErrorBody = {
+  error: {
+    code: string
+    message: string
+    fieldErrors?: Record<string, string>
+    upstreamStatus?: number
+  }
+}
+
 export type ForgeLiteUser = {
   login: string
   name: string
@@ -7,13 +17,95 @@ export type ForgeLiteUser = {
   isAdmin: boolean
 }
 
+export type InstanceInfo = {
+  forgejoVersion: string
+  publicGitUrl: string
+  publicSshPort: number
+}
+
 export type SessionResponse = {
   authenticated: boolean
   user?: ForgeLiteUser
   csrfToken?: string
-  instance?: {
-    forgejoVersion: string
-    publicGitUrl: string
-    publicSshPort: number
-  }
+  instance?: InstanceInfo
+}
+
+export type RepoOwner = {
+  login: string
+  type: 'user' | 'organization'
+  avatarUrl: string
+}
+
+export type RepoSummary = {
+  id: number
+  owner: RepoOwner
+  name: string
+  fullName: string
+  description: string | null
+  private: boolean
+  empty: boolean
+  defaultBranch: string
+  htmlUrl: string
+  cloneUrl: string
+  sshUrl: string
+  updatedAt: string
+}
+
+export type TreeEntry = {
+  name: string
+  path: string
+  type: 'file' | 'dir' | 'submodule'
+  size: number | null
+  sha: string
+}
+
+export type TreeResponse = {
+  ref: string
+  commitSha: string
+  path: string
+  entries: TreeEntry[]
+}
+
+export type FileResponse = {
+  ref: string
+  commitSha: string
+  path: string
+  name: string
+  size: number
+  language: string | null
+  binary: boolean
+  truncated: boolean
+  content: string | null
+  rawUrl: string
+}
+
+export type DashboardStats = {
+  openIssues: number
+  openPulls: number
+  activeRuns: number
+  repositories: number
+}
+
+export type ActivityItem = {
+  id: string
+  kind: 'commit' | 'pull' | 'issue' | 'run'
+  actor: ForgeLiteUser
+  repo: string
+  title: string
+  detail: string
+  createdAt: string
+  href: string
+}
+
+export type DashboardResponse = {
+  stats: DashboardStats
+  activity: ActivityItem[]
+  generatedAt: string
+}
+
+export type HealthResponse = {
+  ok: boolean
+  service: string
+  version: string
+  upstream: 'ok' | 'degraded' | 'unavailable'
 }
