@@ -42,6 +42,8 @@ import { ApiError, errorMessage } from './api';
 import {
   createPullComment,
   createPullThreadReply,
+  deletePullThreadComment,
+  editPullThreadComment,
   fetchPullDetail,
   fetchPullList,
   fetchRepos,
@@ -81,8 +83,9 @@ const LIVE_CAPABILITIES: AppCapabilities = {
   markReady: false,
   reactions: false,
   mergeCli: false,
-  /* No edit/delete thread-comment endpoint yet. */
-  threadEditing: false,
+  threadEditing: true,
+  /* Forgejo comment edits are modelled as delete + create upstream. */
+  threadEditRecreates: true,
   /* Draft inline threads are local until the review is submitted. */
   pendingDraftThreads: true,
 };
@@ -560,6 +563,65 @@ export function LivePullWorkspace({
         } catch (error) {
           pushToast({
             title: 'Your reply wasn’t posted',
+            description: errorMessage(error),
+            variant: 'danger',
+          });
+        } finally {
+          try {
+            await refreshDetail(target, pull.number);
+          } catch {
+            /* keep the toast */
+          }
+        }
+      },
+
+      async editThreadComment(pull, threadId, commentId, body) {
+        const target = repoForPull(pull);
+        if (!target) return;
+        try {
+          await editPullThreadComment(
+            target.owner,
+            target.name,
+            pull.number,
+            threadId,
+            commentId,
+            body,
+          );
+          pushToast({
+            title: 'Comment updated',
+            description: 'Saved to Forgejo (edits are recreated upstream).',
+            variant: 'success',
+          });
+        } catch (error) {
+          pushToast({
+            title: 'Your edit wasn’t saved',
+            description: errorMessage(error),
+            variant: 'danger',
+          });
+        } finally {
+          try {
+            await refreshDetail(target, pull.number);
+          } catch {
+            /* keep the toast */
+          }
+        }
+      },
+
+      async deleteThreadComment(pull, threadId, commentId) {
+        const target = repoForPull(pull);
+        if (!target) return;
+        try {
+          await deletePullThreadComment(
+            target.owner,
+            target.name,
+            pull.number,
+            threadId,
+            commentId,
+          );
+          pushToast({ title: 'Comment deleted', variant: 'info' });
+        } catch (error) {
+          pushToast({
+            title: 'Your comment wasn’t deleted',
             description: errorMessage(error),
             variant: 'danger',
           });

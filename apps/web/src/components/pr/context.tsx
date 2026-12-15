@@ -24,6 +24,8 @@ export interface PRCapabilities {
   threadEditing: boolean;
   /** Draft threads are published with the review; hide live-only actions. */
   pendingDraftThreads: boolean;
+  /** Upstream comment edits are recreated (delete + create); show the caveat. */
+  threadEditRecreates: boolean;
 }
 
 export const DEFAULT_PR_CAPABILITIES: PRCapabilities = {
@@ -35,6 +37,7 @@ export const DEFAULT_PR_CAPABILITIES: PRCapabilities = {
   mergeCli: true,
   threadEditing: true,
   pendingDraftThreads: false,
+  threadEditRecreates: false,
 };
 
 export function resolvePRCapabilities(
@@ -49,6 +52,7 @@ export function resolvePRCapabilities(
     mergeCli: capabilities?.mergeCli !== false,
     threadEditing: capabilities?.threadEditing !== false,
     pendingDraftThreads: capabilities?.pendingDraftThreads === true,
+    threadEditRecreates: capabilities?.threadEditRecreates === true,
   };
 }
 

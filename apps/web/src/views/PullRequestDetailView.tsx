@@ -289,19 +289,36 @@ function PRDetailScreen({
   const editThreadComment = useCallback(
     (threadId: string, commentId: string, body: string) => {
       if (!capabilities.threadEditing) return;
+      if (pullActions) {
+        const target = pr.reviewThreads
+          .find((thread) => thread.id === threadId)
+          ?.comments.find((comment) => comment.id === commentId);
+        if (target?.persisted !== true) return;
+      }
       updateThread(threadId, (thread) => ({
         ...thread,
         comments: thread.comments.map((comment) =>
           comment.id === commentId ? { ...comment, body, edited: true } : comment,
         ),
       }));
+      if (pullActions) {
+        void pullActions.editThreadComment(pr, threadId, commentId, body);
+        return;
+      }
+      pushToast({ title: 'Comment updated', variant: 'success' });
     },
-    [updateThread, capabilities.threadEditing],
+    [updateThread, capabilities.threadEditing, pullActions, pr, pushToast],
   );
 
   const deleteThreadComment = useCallback(
     (threadId: string, commentId: string) => {
       if (!capabilities.threadEditing) return;
+      if (pullActions) {
+        const target = pr.reviewThreads
+          .find((thread) => thread.id === threadId)
+          ?.comments.find((comment) => comment.id === commentId);
+        if (target?.persisted !== true) return;
+      }
       updatePr((current) => ({
         ...current,
         reviewThreads: current.reviewThreads
@@ -313,8 +330,13 @@ function PRDetailScreen({
           .filter((thread) => thread.comments.length > 0 || thread.id !== threadId),
         updatedAt: new Date().toISOString(),
       }));
+      if (pullActions) {
+        void pullActions.deleteThreadComment(pr, threadId, commentId);
+        return;
+      }
+      pushToast({ title: 'Comment deleted', variant: 'info' });
     },
-    [updatePr, capabilities.threadEditing],
+    [updatePr, capabilities.threadEditing, pullActions, pr, pushToast],
   );
 
   const hasReacted = useCallback((key: string) => reacted.has(key), [reacted]);

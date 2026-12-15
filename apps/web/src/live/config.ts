@@ -18,14 +18,16 @@ export function isLiveDashboardPath(pathname: string): boolean {
 }
 
 /**
- * True for routes this live slice actually serves: the dashboard, the PR list
- * and detail tabs, and the Actions run list/detail. Used to clamp OAuth
- * `returnTo` and deep links to real surfaces.
+ * True for routes this live slice actually serves: dashboard, pull requests,
+ * issues, Actions runs and user profiles. Used to clamp OAuth `returnTo` and
+ * deep links to real surfaces.
  */
 export function isLiveServedPath(pathname: string): boolean {
   if (isLiveDashboardPath(pathname)) return true;
   const path = pathname.replace(/\/+$/, '');
-  return /^\/repos\/[^/]+\/[^/]+\/(?:pulls|pull\/\d+(?:\/(?:conversation|commits|checks|files))?|issues(?:\/\d+)?|actions|actions\/runs\/[^/]+)$/.test(
+  /* People profiles are live too (`/users/:login`). */
+  if (/^\/users\/[^/]+$/.test(path)) return true;
+  return /^\/repos\/[^/]+\/[^/]+(?:\/(?:pulls|pull\/\d+(?:\/(?:conversation|commits|checks|files))?|issues(?:\/\d+)?|actions|actions\/runs\/[^/]+|tree\/[^/]+(?:\/.*)?|blob\/[^/]+(?:\/.*)?))?$/.test(
     path,
   );
 }

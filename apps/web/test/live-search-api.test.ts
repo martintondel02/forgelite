@@ -14,6 +14,7 @@ import {
 } from '../src/live/command/search-api.ts';
 import {
   FILE_SEARCH_ENABLED,
+  USER_SEARCH_ENABLED,
   groupSearchResults,
   highlightQuery,
 } from '../src/live/command/search-format.ts';
@@ -173,7 +174,8 @@ test('normalizeSearchResponse tolerates a partial envelope', () => {
   assert.deepEqual(emptySearchResponse('x').items, []);
 });
 
-test('groupSearchResults orders repositories, pulls and issues; people hidden without a live profile route', () => {
+test('groupSearchResults orders repositories, pulls, issues and people', () => {
+  assert.equal(USER_SEARCH_ENABLED, true);
   const groups = groupSearchResults([
     result({ id: 'person', kind: 'user', title: 'Elena Kovacs' }),
     result({ id: 'issue', kind: 'issue', title: 'Migration behind NAT', href: '/repos/a/b/issues/1' }),
@@ -187,6 +189,7 @@ test('groupSearchResults orders repositories, pulls and issues; people hidden wi
       ['repository', 'Repositories', ['repo']],
       ['pull', 'Pull requests', ['pull']],
       ['issue', 'Issues', ['issue']],
+      ['user', 'People', ['person']],
     ],
   );
 });

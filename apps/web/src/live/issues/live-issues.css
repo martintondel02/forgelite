@@ -194,6 +194,172 @@
   font-size: 12.5px;
 }
 
+/* ------------------------- Metadata editor ------------------------- */
+.li-meta-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 0;
+}
+.li-meta-actions__label {
+  color: var(--text-tertiary);
+  font-size: 9.5px;
+  font-weight: 620;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.li-meta-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.li-meta-edit .issue-side__title {
+  margin-bottom: 0;
+}
+
+.li-meta-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.li-meta-field .field-label {
+  margin-bottom: 0;
+}
+
+.li-meta-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 174px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-subtle);
+}
+.li-meta-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 25px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.li-meta-option:hover {
+  background: var(--surface-hover);
+}
+.li-meta-option--selected {
+  background: var(--accent-soft);
+}
+.li-meta-option input[type='checkbox'] {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  accent-color: var(--accent);
+}
+.li-meta-option:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+.li-meta-option__desc {
+  margin-left: auto;
+  max-width: 96px;
+  overflow: hidden;
+  color: var(--text-quaternary);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.li-meta-option__person {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.li-meta-option__login {
+  color: var(--text-quaternary);
+  font-size: 9.5px;
+}
+
+.li-meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.li-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 4px 2px 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+.li-meta-chip__remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-tertiary);
+}
+.li-meta-chip__remove svg {
+  width: 10px;
+  height: 10px;
+}
+.li-meta-chip__remove:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.li-meta-add {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+.li-meta-add .input {
+  flex: 1;
+  min-width: 0;
+}
+.li-meta-select {
+  width: 100%;
+}
+.li-meta-field__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+.li-meta-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.li-meta-loading__text {
+  margin-top: 2px;
+  color: var(--text-quaternary);
+  font-size: 10px;
+}
+.li-meta-edit__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
 /* ----------------------------- Responsive -------------------------- */
 @media (max-width: 760px) {
   /* Three header actions (filter, refresh, new issue) need a second row on
@@ -267,5 +433,12 @@
 @media (prefers-reduced-motion: reduce) {
   .li-refreshing svg {
     animation: none;
+  }
+
+  .li-meta-options {
+    max-height: 200px;
+  }
+  .li-meta-edit__actions .btn {
+    flex: 1;
   }
 }

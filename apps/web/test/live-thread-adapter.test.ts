@@ -58,11 +58,12 @@ test('mapPullThread maps ids, anchor fields, comments and resolve state', () => 
   assert.equal(mapped.resolved, false);
   assert.equal(mapped.comments.length, 1);
   assert.deepEqual(mapped.comments[0], {
-    id: 'c-101',
+    id: '101',
     author: 'elena-k',
     body: 'Should this fall back to TCP?',
     createdAt: '2026-12-14T09:00:00.000Z',
     edited: false,
+    persisted: true,
   });
 });
 

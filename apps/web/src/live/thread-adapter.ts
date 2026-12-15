@@ -9,11 +9,12 @@ import type { ReviewComment, ReviewThread } from '../types';
 
 function mapThreadComment(comment: PullReviewThread['comments'][number]): ReviewComment {
   return {
-    id: `c-${comment.id}`,
+    id: String(comment.id),
     author: comment.author.login,
     body: comment.body,
     createdAt: comment.createdAt,
     edited: false,
+    persisted: true,
     /* Reactions are not part of the phase-3 BFF contract. */
   };
 }

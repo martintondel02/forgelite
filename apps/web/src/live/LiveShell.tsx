@@ -7,6 +7,8 @@ import { LiveActionsView } from './actions/actions-view';
 import { LiveDashboard } from './LiveDashboard';
 import { LiveHeader } from './LiveHeader';
 import { LivePullWorkspace } from './LivePullWorkspace';
+import { LiveUserProfile } from './LiveUserProfile';
+import { LiveCodeWorkspace, codeHref, repoSurfaceHref } from './code';
 import { LiveIssuesWorkspace } from './issues';
 import { LiveNotificationInbox, NotificationBell } from './command/LiveNotificationInbox';
 import {
@@ -101,8 +103,10 @@ export function LiveShell({
       ? `${route.owner}/${route.repo} · Pull requests`
       : route.view === 'repo-pull' && route.owner && route.repo
         ? `${route.owner}/${route.repo} · #${route.prNumber ?? ''}`
-        : route.view === 'repo-issues' && route.owner && route.repo
-          ? `${route.owner}/${route.repo} · Issues`
+        : route.view === 'repo-code' && route.owner && route.repo
+          ? `${route.owner}/${route.repo} · Code`
+          : route.view === 'repo-issues' && route.owner && route.repo
+            ? `${route.owner}/${route.repo} · Issues`
           : route.view === 'repo-issue' && route.owner && route.repo
             ? `${route.owner}/${route.repo} · Issue #${route.issueNumber ?? ''}`
             : route.view === 'repo-actions' && route.owner && route.repo
@@ -120,11 +124,16 @@ export function LiveShell({
   const isPullRoute = route.view === 'repo-pulls' || route.view === 'repo-pull';
   const isIssueRoute = route.view === 'repo-issues' || route.view === 'repo-issue';
   const isActionsRoute = route.view === 'repo-actions' || route.view === 'repo-run';
+  const isCodeRoute = route.view === 'repo-code' && Boolean(route.owner && route.repo);
+  const isUserRoute = route.view === 'user-profile' && Boolean(route.userLogin);
   const repoLabel =
-    (isPullRoute || isIssueRoute || isActionsRoute) && route.owner && route.repo
+    (isPullRoute || isIssueRoute || isActionsRoute || isCodeRoute) && route.owner && route.repo
       ? `${route.owner}/${route.repo}`
       : undefined;
-  const contextLabel = repoLabel;
+  const contextLabel = repoLabel ?? (isUserRoute ? `@${route.userLogin}` : undefined);
+  const paletteRepo =
+    route.owner && route.repo ? { owner: route.owner, name: route.repo } : undefined;
+  const paletteRef = route.view === 'repo-code' ? route.refName : undefined;
 
   return (
     <div className="app-shell live-shell">
@@ -157,6 +166,20 @@ export function LiveShell({
       <main className="app-main">
         {isDashboard ? (
           <LiveDashboard user={user} instance={instance} />
+        ) : isCodeRoute && route.owner && route.repo ? (
+          <LiveCodeWorkspace
+            owner={route.owner}
+            repo={route.repo}
+            refName={route.refName}
+            path={route.filePath ?? ''}
+            mode={window.location.pathname.includes('/blob/') ? 'blob' : 'tree'}
+            onNavigate={(path, mode, ref) =>
+              navigate(codeHref(route.owner as string, route.repo as string, ref, path, mode))
+            }
+            onNavigateRepo={(surface) =>
+              navigate(repoSurfaceHref(route.owner as string, route.repo as string, surface))
+            }
+          />
         ) : isPullRoute ? (
           <LivePullWorkspace
             route={route}
@@ -178,6 +201,8 @@ export function LiveShell({
               navigate(`/repos/${route.owner}/${route.repo}/issues/${number}`)
             }
           />
+        ) : isUserRoute && route.userLogin ? (
+          <LiveUserProfile login={route.userLogin} onBack={() => navigate('/')} />
         ) : isActionsRoute && repoLabel ? (
           <LiveActionsView
             owner={route.owner as string}
@@ -244,6 +269,8 @@ export function LiveShell({
           setCommandOpen(false);
           setNotificationsOpen(true);
         }}
+        repo={paletteRepo}
+        ref={paletteRef}
       />
     </div>
   );
@@ -262,9 +289,10 @@ function LiveUnavailable() {
           title="This screen isn’t wired to the live API yet"
           body={
             <span>
-              The live build currently connects sign-in, the dashboard, pull requests and
-              Actions. This route will work once that surface is wired to the ForgeLite API —
-              until then it is only available in the default demo build.
+              The live build currently connects sign-in, the dashboard, pull requests,
+              issues, Actions and user profiles. This route will work once that surface is
+              wired to the ForgeLite API — until then it is only available in the default demo
+              build.
             </span>
           }
           actions={

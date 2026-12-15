@@ -180,6 +180,8 @@ export interface ReviewComment {
   createdAt: string;
   edited?: boolean;
   reactions?: { emoji: string; count: number }[];
+  /** Live-mode: true once the comment exists on the server (edit/delete safe). */
+  persisted?: boolean;
 }
 
 export interface ReviewThread {

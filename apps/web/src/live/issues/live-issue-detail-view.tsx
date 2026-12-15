@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,14 +15,22 @@ import {
   CircleSlash,
   Clock3,
   Copy,
+  Pencil,
+  Plus,
   RefreshCw,
   RotateCcw,
   Send,
   Tag,
   Users,
   WifiOff,
+  X,
 } from 'lucide-react';
-import type { IssueDetail, IssueState } from '@forgelite/shared';
+import type {
+  IssueDetail,
+  IssueLabelOption,
+  IssueMilestoneOption,
+  IssueState,
+} from '@forgelite/shared';
 import {
   Avatar,
   AvatarStack,
@@ -25,12 +41,41 @@ import {
   Modal,
   RelativeTime,
   Skeleton,
+  ToastViewport,
 } from '../../components/ui';
-import { cn } from '../../lib/utils';
+import { cn, uid } from '../../lib/utils';
+import type { Toast } from '../../types';
 import { clearLiveUsers, registerLiveUsers } from '../../data/users';
 import { ApiError, errorMessage } from '../api';
 import { useLiveSession } from '../session';
-import { createIssueComment, fetchIssueDetail, updateIssueState } from './issues-api';
+import {
+  createIssueComment,
+  fetchIssueDetail,
+  fetchLabels,
+  fetchMilestones,
+  updateIssueMetadata,
+  updateIssueState,
+} from './issues-api';
+import {
+  addMetadataAssignee,
+  buildMetadataPatch,
+  collectAssigneeOptions,
+  createMetadataBaseline,
+  createMetadataDraft,
+  formatMilestoneOption,
+  isMetadataDirty,
+  normalizeAssigneeInput,
+  pickMetadataFieldErrors,
+  removeMetadataAssignee,
+  setMetadataMilestone,
+  summarizeMetadataPatch,
+  toggleMetadataAssignee,
+  toggleMetadataLabel,
+  type MetadataBaseline,
+  type MetadataDraft,
+  type MetadataField,
+  type MetadataFieldErrors,
+} from './issue-metadata';
 import {
   closedEventLabel,
   collectIssueUsersFromDetail,
@@ -47,10 +92,11 @@ import './live-issues.css';
 /**
  * Live issue detail backed by `GET /api/repos/:owner/:repo/issues/:number`.
  *
- * Supported mutations are exactly the ones the BFF exposes here: comment,
- * close and reopen. Metadata editing (labels, assignees, milestone, projects)
- * is deliberately read-only instead of simulated — the sidebar renders what
- * the API returned and offers no controls that would be lies.
+ * Supported mutations are exactly the ones the BFF exposes: comment, close,
+ * reopen, and issue metadata (labels, assignees, milestone). The metadata
+ * editor is gated behind an explicit "Edit metadata" action, loads the real
+ * repository label/milestone catalogues, PATCHes only the fields that changed
+ * and reconciles with the refreshed `IssueDetail` the BFF returns.
  *
  * The component must be rendered inside `LiveSessionProvider` (it displays the
  * signed-in composer identity); the live shell already guarantees that.
@@ -70,6 +116,13 @@ type DetailState =
   | { status: 'loading' }
   | { status: 'ready'; issue: IssueDetailModel }
   | { status: 'error'; error: unknown };
+
+interface MetadataOptionsState {
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  labels: IssueLabelOption[];
+  milestones: IssueMilestoneOption[];
+  error: unknown;
+}
 
 interface IssueDetailQuery {
   state: DetailState;
@@ -155,6 +208,28 @@ export function LiveIssueDetailView({
   const [confirmClose, setConfirmClose] = useState(false);
   const commentRef = useRef<HTMLTextAreaElement>(null);
 
+  /* ---- Metadata editor ------------------------------------------------ */
+  const [editingMetadata, setEditingMetadata] = useState(false);
+  const [metadataOptions, setMetadataOptions] = useState<MetadataOptionsState>({
+    status: 'idle',
+    labels: [],
+    milestones: [],
+    error: null,
+  });
+  const [metadataOptionsTick, setMetadataOptionsTick] = useState(0);
+  const [metadataDraft, setMetadataDraft] = useState<MetadataDraft | null>(null);
+  const [metadataBaseline, setMetadataBaseline] = useState<MetadataBaseline | null>(null);
+  const [metadataSaving, setMetadataSaving] = useState(false);
+  const [metadataError, setMetadataError] = useState<string | null>(null);
+  const [metadataFieldErrors, setMetadataFieldErrors] = useState<MetadataFieldErrors>({});
+  const [assigneeInput, setAssigneeInput] = useState('');
+  const [assigneeInputError, setAssigneeInputError] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastTimers = useRef<number[]>([]);
+  const routeKey = `${owner}/${repo}/${number}`;
+  const routeKeyRef = useRef(routeKey);
+  routeKeyRef.current = routeKey;
+
   useEffect(() => {
     if (viewer) registerLiveUsers([viewer]);
     return () => clearLiveUsers();
@@ -167,7 +242,77 @@ export function LiveIssueDetailView({
     setCommentError(null);
     setActionError(null);
     setConfirmClose(false);
+    setEditingMetadata(false);
+    setMetadataOptions({ status: 'idle', labels: [], milestones: [], error: null });
+    setMetadataDraft(null);
+    setMetadataBaseline(null);
+    setMetadataSaving(false);
+    setMetadataError(null);
+    setMetadataFieldErrors({});
+    setAssigneeInput('');
+    setAssigneeInputError(null);
   }, [owner, repo, number]);
+
+  /* Clear pending toast timers if the view unmounts. */
+  useEffect(
+    () => () => {
+      for (const timer of toastTimers.current) window.clearTimeout(timer);
+    },
+    [],
+  );
+
+  /* Load the repository catalogues lazily, only while the editor is open. */
+  useEffect(() => {
+    if (!editingMetadata) return;
+    const controller = new AbortController();
+    setMetadataOptions((previous) => ({ ...previous, status: 'loading', error: null }));
+
+    Promise.all([
+      fetchLabels(owner, repo, controller.signal),
+      fetchMilestones(owner, repo, { state: 'all', signal: controller.signal }),
+    ])
+      .then(([labels, milestones]) => {
+        if (controller.signal.aborted) return;
+        setMetadataOptions({ status: 'ready', labels, milestones, error: null });
+      })
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        setMetadataOptions((previous) => ({ ...previous, status: 'error', error: cause }));
+      });
+
+    return () => controller.abort();
+  }, [editingMetadata, owner, repo, metadataOptionsTick]);
+
+  /*
+   * Initialise the draft only once the catalogues are available: the milestone
+   * title has to resolve to an id before the baseline can be diffed. While the
+   * editor is open a draft is never re-seeded, so a background detail refresh
+   * cannot wipe the user's in-progress edits.
+   */
+  useEffect(() => {
+    if (
+      !editingMetadata ||
+      !issue ||
+      metadataOptions.status !== 'ready' ||
+      metadataDraft !== null
+    ) {
+      return;
+    }
+    const baseline = createMetadataBaseline(issue, metadataOptions.milestones);
+    setMetadataBaseline(baseline);
+    setMetadataDraft(createMetadataDraft(issue, metadataOptions.milestones));
+  }, [editingMetadata, issue, metadataOptions.status, metadataOptions.milestones, metadataDraft]);
+
+  const metadataAssigneeOptions = useMemo(
+    () =>
+      issue
+        ? collectAssigneeOptions(issue, {
+            viewer: viewer ? { login: viewer.login, name: viewer.name } : null,
+            selected: metadataDraft?.assignees,
+          })
+        : [],
+    [issue, viewer, metadataDraft?.assignees],
+  );
 
   const backToList = useCallback(() => {
     if (onBackToList) {
@@ -233,6 +378,169 @@ export function LiveIssueDetailView({
       setStatePending(false);
     }
   }
+
+  /* ---- Metadata editor handlers -------------------------------------- */
+
+  function pushToast(input: Omit<Toast, 'id'>) {
+    const id = uid('toast');
+    setToasts((current) => [...current, { id, ...input }]);
+    const timer = window.setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== id));
+    }, 4200);
+    toastTimers.current.push(timer);
+  }
+
+  function dismissToast(id: string) {
+    setToasts((current) => current.filter((toast) => toast.id !== id));
+  }
+
+  function clearMetadataFieldError(field: MetadataField) {
+    setMetadataFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+    /* Any fresh edit invalidates the "could not be saved" summary, too. */
+    setMetadataError(null);
+  }
+
+  function updateMetadataDraft(update: (draft: MetadataDraft) => MetadataDraft) {
+    setMetadataDraft((current) => (current ? update(current) : current));
+  }
+
+  function startEditingMetadata() {
+    if (!issue) return;
+    setEditingMetadata(true);
+    setMetadataOptions({ status: 'loading', labels: [], milestones: [], error: null });
+    setMetadataDraft(null);
+    setMetadataBaseline(null);
+    setMetadataError(null);
+    setMetadataFieldErrors({});
+    setAssigneeInput('');
+    setAssigneeInputError(null);
+  }
+
+  function cancelMetadataEdit() {
+    if (metadataSaving) return;
+    setEditingMetadata(false);
+    setMetadataDraft(null);
+    setMetadataBaseline(null);
+    setMetadataError(null);
+    setMetadataFieldErrors({});
+    setAssigneeInput('');
+    setAssigneeInputError(null);
+  }
+
+  function toggleLabelInDraft(name: string) {
+    updateMetadataDraft((draft) => toggleMetadataLabel(draft, name));
+    clearMetadataFieldError('labels');
+  }
+
+  function toggleAssigneeInDraft(login: string) {
+    updateMetadataDraft((draft) => toggleMetadataAssignee(draft, login));
+    clearMetadataFieldError('assignees');
+  }
+
+  function removeAssigneeInDraft(login: string) {
+    updateMetadataDraft((draft) => removeMetadataAssignee(draft, login));
+    clearMetadataFieldError('assignees');
+  }
+
+  function submitAssignee() {
+    const login = normalizeAssigneeInput(assigneeInput);
+    if (!login) {
+      setAssigneeInputError('Use a valid login: letters, numbers, dots, hyphens or underscores.');
+      return;
+    }
+    updateMetadataDraft((draft) => addMetadataAssignee(draft, login));
+    setAssigneeInput('');
+    setAssigneeInputError(null);
+    clearMetadataFieldError('assignees');
+  }
+
+  function chooseMilestone(raw: string) {
+    const id = raw === '' ? null : Number(raw);
+    if (id !== null && (!Number.isSafeInteger(id) || id <= 0)) return;
+    updateMetadataDraft((draft) => setMetadataMilestone(draft, id));
+    clearMetadataFieldError('milestone');
+  }
+
+  function assigneeDisplayName(login: string): string {
+    return (
+      metadataAssigneeOptions.find((option) => option.login === login)?.name ??
+      login.replace(/[-_]/g, ' ')
+    );
+  }
+
+  async function saveMetadata() {
+    if (!issue || !metadataDraft || !metadataBaseline || metadataSaving) return;
+    const patch = buildMetadataPatch(metadataBaseline, metadataDraft);
+    if (!patch) {
+      cancelMetadataEdit();
+      return;
+    }
+
+    const requestRouteKey = routeKeyRef.current;
+    setMetadataSaving(true);
+    setMetadataError(null);
+    setMetadataFieldErrors({});
+    try {
+      /*
+       * The BFF returns the refreshed detail, which stays the source of truth:
+       * label colours, the milestone title and assignee casing are all upstream
+       * decisions, so the sidebar reconciles from the response instead of
+       * guessing optimistically.
+       */
+      const detail = await updateIssueMetadata(owner, repo, number, patch);
+      /* The user may have navigated to another issue while saving. */
+      if (routeKeyRef.current !== requestRouteKey) return;
+      registerLiveUsers(collectIssueUsersFromDetail(detail));
+      applyIssue(() => mapIssueDetail(detail));
+      pushToast({
+        title: 'Issue metadata updated',
+        description: summarizeMetadataPatch(patch),
+        variant: 'success',
+      });
+      setEditingMetadata(false);
+      setMetadataDraft(null);
+      setMetadataBaseline(null);
+    } catch (cause) {
+      if (cause instanceof ApiError) {
+        const fieldErrors = pickMetadataFieldErrors(cause.fieldErrors);
+        setMetadataFieldErrors(fieldErrors);
+        setMetadataError(
+          Object.keys(fieldErrors).length > 0
+            ? 'Some fields could not be saved. Review the highlighted fields.'
+            : errorMessage(cause),
+        );
+      } else {
+        setMetadataError(errorMessage(cause));
+      }
+    } finally {
+      setMetadataSaving(false);
+    }
+  }
+
+  function handleMetadataKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      void saveMetadata();
+    }
+  }
+
+  /* Escape cancels the editor even when focus left the form (e.g. after the
+   * "Edit metadata" button unmounted); saving is never interrupted. */
+  useEffect(() => {
+    if (!editingMetadata) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || metadataSaving) return;
+      event.preventDefault();
+      cancelMetadataEdit();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [editingMetadata, metadataSaving]);
 
   const backLink = (
     <a
@@ -305,6 +613,10 @@ export function LiveIssueDetailView({
   const author = issue.author;
   const participants = dedupeParticipants(issue);
   const permalink = `${window.location.origin}${issueHref(owner, repo, number)}`;
+  const metadataDirty =
+    metadataBaseline !== null && metadataDraft !== null
+      ? isMetadataDirty(metadataBaseline, metadataDraft)
+      : false;
 
   return (
     <div className="page-wrap issue-detail-page route-enter">
@@ -539,52 +851,295 @@ export function LiveIssueDetailView({
         </div>
 
         <aside className="issue-side">
-          <section className="issue-side__card">
-            <div className="issue-side__title">
-              <Tag /> Labels
+          {!editingMetadata && (
+            <div className="li-meta-actions">
+              <span className="li-meta-actions__label">Metadata</span>
+              <Button size="sm" variant="ghost" onClick={startEditingMetadata}>
+                <Pencil />
+                Edit metadata
+              </Button>
             </div>
-            <div className="issue-side__labels">
-              {issue.labels.length > 0 ? (
-                issue.labels.map((label) => (
-                  <LabelPill key={label.name} name={label.name} color={label.color} dot />
-                ))
-              ) : (
-                <span className="text-quaternary">No labels</span>
-              )}
-            </div>
-          </section>
+          )}
 
-          <section className="issue-side__card">
-            <div className="issue-side__title">
-              <Users /> Assignees
-            </div>
-            {issue.assignees.length > 0 ? (
-              <div className="issue-side__people">
-                {issue.assignees.map((assignee) => (
-                  <span className="issue-side__person li-side-person" key={assignee.login}>
-                    <Avatar login={assignee.login} size="xs" />
-                    <span>{assignee.name}</span>
-                  </span>
-                ))}
+          {editingMetadata ? (
+            <section
+              className="issue-side__card li-meta-edit"
+              aria-label="Edit issue metadata"
+              onKeyDown={handleMetadataKeyDown}
+            >
+              <div className="issue-side__title">
+                <Tag /> Edit metadata
               </div>
-            ) : (
-              <span className="text-quaternary">No one assigned</span>
-            )}
-          </section>
 
-          <section className="issue-side__card">
-            <div className="issue-side__title">
-              <Clock3 /> Milestone
-            </div>
-            {issue.milestone ? (
-              <span className="issue-milestone">
-                <CheckCircle2 />
-                {issue.milestone}
-              </span>
-            ) : (
-              <span className="text-quaternary">No milestone</span>
-            )}
-          </section>
+              {metadataOptions.status === 'loading' && (
+                <div className="li-meta-loading" aria-busy="true">
+                  <Skeleton width="52%" height={11} />
+                  <Skeleton width="88%" height={30} style={{ marginTop: 8 }} />
+                  <Skeleton width="48%" height={11} style={{ marginTop: 12 }} />
+                  <Skeleton width="76%" height={30} style={{ marginTop: 8 }} />
+                  <span className="li-meta-loading__text">
+                    Loading labels and milestones…
+                  </span>
+                </div>
+              )}
+
+              {metadataOptions.status === 'error' && (
+                <div className="li-form-error" role="alert">
+                  <AlertTriangle />
+                  <span className="grow">
+                    Couldn’t load the label and milestone catalogues.{' '}
+                    {errorMessage(metadataOptions.error)}
+                  </span>
+                  <button
+                    type="button"
+                    className="li-banner__action"
+                    onClick={() => setMetadataOptionsTick((value) => value + 1)}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {metadataOptions.status === 'ready' && metadataDraft && metadataBaseline && (
+                <>
+                  <div className="li-meta-field">
+                    <div className="field-label">Labels</div>
+                    {metadataOptions.labels.length === 0 ? (
+                      <p className="field-hint">This repository has no labels yet.</p>
+                    ) : (
+                      <div className="li-meta-options" role="group" aria-label="Labels">
+                        {metadataOptions.labels.map((option) => (
+                          <label
+                            className={cn(
+                              'li-meta-option',
+                              metadataDraft.labels.includes(option.name) &&
+                                'li-meta-option--selected',
+                            )}
+                            key={option.id}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={metadataDraft.labels.includes(option.name)}
+                              onChange={() => toggleLabelInDraft(option.name)}
+                              disabled={metadataSaving}
+                            />
+                            <LabelPill name={option.name} color={option.color} dot />
+                            {option.description && (
+                              <span className="li-meta-option__desc" title={option.description}>
+                                {option.description}
+                              </span>
+                            )}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    {metadataFieldErrors.labels && (
+                      <p className="li-meta-field__error" role="alert">
+                        {metadataFieldErrors.labels}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="li-meta-field">
+                    <div className="field-label">Assignees</div>
+                    {metadataDraft.assignees.length === 0 ? (
+                      <p className="field-hint">No one is assigned.</p>
+                    ) : (
+                      <div className="li-meta-chips">
+                        {metadataDraft.assignees.map((login) => (
+                          <span className="li-meta-chip" key={login}>
+                            <Avatar login={login} size="xs" />
+                            <span className="truncate">{assigneeDisplayName(login)}</span>
+                            <button
+                              type="button"
+                              className="li-meta-chip__remove"
+                              aria-label={`Remove ${login}`}
+                              onClick={() => removeAssigneeInDraft(login)}
+                              disabled={metadataSaving}
+                            >
+                              <X />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="li-meta-options" role="group" aria-label="Assignee suggestions">
+                      {metadataAssigneeOptions.map((option) => (
+                        <label
+                          className={cn(
+                            'li-meta-option',
+                            metadataDraft.assignees.includes(option.login) &&
+                              'li-meta-option--selected',
+                          )}
+                          key={option.login}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={metadataDraft.assignees.includes(option.login)}
+                            onChange={() => toggleAssigneeInDraft(option.login)}
+                            disabled={metadataSaving}
+                          />
+                          <Avatar login={option.login} size="xs" />
+                          <span className="li-meta-option__person">
+                            <span className="truncate">{option.name}</span>
+                            <span className="li-meta-option__login">@{option.login}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="li-meta-add">
+                      <input
+                        className="input input--sm"
+                        value={assigneeInput}
+                        placeholder="Add assignee by login"
+                        aria-label="Add assignee by login"
+                        onChange={(event) => {
+                          setAssigneeInput(event.target.value);
+                          setAssigneeInputError(null);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            submitAssignee();
+                          }
+                        }}
+                        disabled={metadataSaving}
+                      />
+                      <Button
+                        size="sm"
+                        onClick={submitAssignee}
+                        disabled={!assigneeInput.trim() || metadataSaving}
+                      >
+                        <Plus />
+                        Add
+                      </Button>
+                    </div>
+                    {assigneeInputError && (
+                      <p className="li-meta-field__error" role="alert">
+                        {assigneeInputError}
+                      </p>
+                    )}
+                    {metadataFieldErrors.assignees && (
+                      <p className="li-meta-field__error" role="alert">
+                        {metadataFieldErrors.assignees}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="li-meta-field">
+                    <div className="field-label">Milestone</div>
+                    <select
+                      className="input li-meta-select"
+                      value={metadataDraft.milestone ?? ''}
+                      aria-label="Milestone"
+                      onChange={(event) => chooseMilestone(event.target.value)}
+                      disabled={metadataSaving}
+                    >
+                      <option value="">No milestone</option>
+                      {metadataOptions.milestones.map((option) => (
+                        <option value={option.id} key={option.id}>
+                          {formatMilestoneOption(option)}
+                        </option>
+                      ))}
+                    </select>
+                    {metadataBaseline.milestone === null &&
+                      metadataBaseline.milestoneTitle !== null && (
+                        <p className="field-hint">
+                          Current milestone “{metadataBaseline.milestoneTitle}” isn’t in the
+                          repository catalogue; saving without choosing a milestone leaves it
+                          unchanged.
+                        </p>
+                      )}
+                    {metadataFieldErrors.milestone && (
+                      <p className="li-meta-field__error" role="alert">
+                        {metadataFieldErrors.milestone}
+                      </p>
+                    )}
+                  </div>
+
+                  {metadataError && (
+                    <div className="li-form-error" role="alert">
+                      <AlertTriangle />
+                      <span>{metadataError}</span>
+                    </div>
+                  )}
+
+                  <div className="li-meta-edit__actions">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={cancelMetadataEdit}
+                      disabled={metadataSaving}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={metadataSaving}
+                      disabled={!metadataDirty}
+                      onClick={() => void saveMetadata()}
+                      title={metadataDirty ? 'Save issue metadata' : 'No changes to save'}
+                    >
+                      <CheckCircle2 />
+                      Save changes
+                    </Button>
+                  </div>
+                </>
+              )}
+            </section>
+          ) : (
+            <>
+              <section className="issue-side__card">
+                <div className="issue-side__title">
+                  <Tag /> Labels
+                </div>
+                <div className="issue-side__labels">
+                  {issue.labels.length > 0 ? (
+                    issue.labels.map((label) => (
+                      <LabelPill key={label.name} name={label.name} color={label.color} dot />
+                    ))
+                  ) : (
+                    <span className="text-quaternary">No labels</span>
+                  )}
+                </div>
+              </section>
+
+              <section className="issue-side__card">
+                <div className="issue-side__title">
+                  <Users /> Assignees
+                </div>
+                {issue.assignees.length > 0 ? (
+                  <div className="issue-side__people">
+                    {issue.assignees.map((assignee) => (
+                      <span className="issue-side__person li-side-person" key={assignee.login}>
+                        <Avatar login={assignee.login} size="xs" />
+                        <span>{assignee.name}</span>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-quaternary">No one assigned</span>
+                )}
+              </section>
+
+              <section className="issue-side__card">
+                <div className="issue-side__title">
+                  <Clock3 /> Milestone
+                </div>
+                {issue.milestone ? (
+                  <span className="issue-milestone">
+                    <CheckCircle2 />
+                    {issue.milestone}
+                  </span>
+                ) : (
+                  <span className="text-quaternary">No milestone</span>
+                )}
+              </section>
+            </>
+          )}
 
           <section className="issue-side__card">
             <div className="issue-side__title">
@@ -638,6 +1193,8 @@ export function LiveIssueDetailView({
           </div>
         </div>
       </Modal>
+
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

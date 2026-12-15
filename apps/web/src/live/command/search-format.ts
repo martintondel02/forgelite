@@ -5,10 +5,15 @@ import type { SearchResult, SearchResultKind } from '@forgelite/shared';
  * grouping/ordering rules and match highlighting are covered by Node tests.
  */
 
+/**
+ * Global `/api/search` does not return file hits; repo-scoped file results come
+ * from the dedicated file-search client and are grouped separately by the
+ * palette.
+ */
 export const FILE_SEARCH_ENABLED = false;
 
-/** No live user-profile route yet; hide people hits instead of linking to a dead route. */
-export const USER_SEARCH_ENABLED = false;
+/** Live `/users/:login` profile route exists, so people hits are actionable. */
+export const USER_SEARCH_ENABLED = true;
 
 export interface SearchGroup {
   kind: SearchResultKind;
@@ -20,16 +25,16 @@ const GROUP_DEFINITIONS: ReadonlyArray<{ kind: SearchResultKind; label: string }
   { kind: 'repository', label: 'Repositories' },
   { kind: 'pull', label: 'Pull requests' },
   { kind: 'issue', label: 'Issues' },
-  ...(USER_SEARCH_ENABLED ? [{ kind: 'user' as const, label: 'People' }] : []),
+  { kind: 'user' as const, label: 'People' },
 ];
 
 /**
  * Deterministic product grouping: repositories first, then the review
  * surfaces, then people. Within a group the BFF's relevance order is kept.
  *
- * `file` results are intentionally omitted while the code index does not
- * exist; flip `FILE_SEARCH_ENABLED` (and add the group definition) once the
- * BFF is ready to rank files.
+ * `file` results are intentionally omitted here: the global endpoint has no
+ * file hits, while repo-scoped file search is rendered by the palette as its
+ * own Files group.
  */
 export function groupSearchResults(results: SearchResult[]): SearchGroup[] {
   const seen = new Set<string>();

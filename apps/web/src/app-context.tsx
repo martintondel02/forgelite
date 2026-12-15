@@ -33,6 +33,8 @@ export interface AppCapabilities {
   threadEditing?: boolean;
   /** Draft inline threads are local until the review is submitted. */
   pendingDraftThreads?: boolean;
+  /** Upstream models comment edits as delete + create (same thread anchor). */
+  threadEditRecreates?: boolean;
 }
 
 /** Inline comment attached to a create-review request. */
@@ -74,6 +76,17 @@ export interface PullActions {
   addComment: (pr: PullRequest, body: string) => Promise<void>;
   replyToThread: (pr: PullRequest, thread: PullThreadAnchor, body: string) => Promise<void>;
   resolveThread: (pr: PullRequest, threadId: string, resolved: boolean) => Promise<void>;
+  editThreadComment: (
+    pr: PullRequest,
+    threadId: string,
+    commentId: string,
+    body: string,
+  ) => Promise<void>;
+  deleteThreadComment: (
+    pr: PullRequest,
+    threadId: string,
+    commentId: string,
+  ) => Promise<void>;
 }
 
 /**

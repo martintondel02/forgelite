@@ -300,9 +300,10 @@ function LiveSliceCard() {
       </div>
       <p className="live-side-card__note">
         Sign-in, session, header, this dashboard, pull requests (list, conversation, commits,
-        checks, files, inline review threads, review, merge and close/reopen) and Actions (run
-        list, run detail and job logs) read from the ForgeLite API. Repository, issue, settings
-        and admin screens are still demo-only.
+        checks, files, inline review threads with replies/resolve/edit/delete, review, merge
+        and close/reopen), issues, Actions (run list, run detail and job logs), user profiles
+        and the command palette (global search plus repo file search) read from the ForgeLite
+        API. Repository code, settings and admin screens are still demo-only.
       </p>
       <div className="live-detail-rows">
         <div>
@@ -318,8 +319,16 @@ function LiveSliceCard() {
           <span className="live-detail-rows__live">live</span>
         </div>
         <div>
-          <span>Actions runs · logs</span>
+          <span>Issues · Actions</span>
           <span className="live-detail-rows__live">live</span>
+        </div>
+        <div>
+          <span>People · palette search</span>
+          <span className="live-detail-rows__live">live</span>
+        </div>
+        <div>
+          <span>Code explorer</span>
+          <span className="live-detail-rows__demo">separate slice</span>
         </div>
         <div>
           <span>Other surfaces</span>

@@ -92,6 +92,49 @@ export function createPullThreadReply(
   });
 }
 
+function threadCommentPath(
+  owner: string,
+  repo: string,
+  number: number,
+  threadId: string,
+  commentId: string,
+): string {
+  return `${threadPath(owner, repo, number, threadId)}/comments/${encode(commentId)}`;
+}
+
+/**
+ * Edit an inline thread comment. The BFF models this upstream as delete +
+ * create on the same path/line thread, so the refreshed detail may show a new
+ * comment id while the thread anchor and replies are preserved.
+ */
+export function editPullThreadComment(
+  owner: string,
+  repo: string,
+  number: number,
+  threadId: string,
+  commentId: string,
+  body: string,
+): Promise<PullRequestDetail | undefined> {
+  return apiRequest<PullRequestDetail | undefined>(
+    threadCommentPath(owner, repo, number, threadId, commentId),
+    { method: 'PATCH', body: { body } },
+  );
+}
+
+/** Delete an inline thread comment (refreshed detail response). */
+export function deletePullThreadComment(
+  owner: string,
+  repo: string,
+  number: number,
+  threadId: string,
+  commentId: string,
+): Promise<PullRequestDetail | undefined> {
+  return apiRequest<PullRequestDetail | undefined>(
+    threadCommentPath(owner, repo, number, threadId, commentId),
+    { method: 'DELETE' },
+  );
+}
+
 /** Resolve or unresolve a persisted inline review thread. */
 export function resolvePullThread(
   owner: string,

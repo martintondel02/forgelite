@@ -16,6 +16,7 @@ import {
   CircleDot,
   Command,
   CornerDownLeft,
+  FileCode2,
   FolderGit2,
   GitPullRequest,
   Inbox,
@@ -34,10 +35,12 @@ import { Button, Kbd, Skeleton, Spinner } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import { errorMessage } from '../api';
 import { fetchSearch, SEARCH_RESULT_LIMIT } from './search-api.ts';
+import { fetchFileSearch } from './files-api.ts';
 import { groupSearchResults, highlightQuery } from './search-format.ts';
 import {
   createSearchController,
   initialSearchSnapshot,
+  MIN_SEARCH_LENGTH,
   type SearchController,
   type SearchSnapshot,
 } from './search-controller.ts';
@@ -61,6 +64,10 @@ export interface LiveCommandPaletteProps {
   onToggleTheme: () => void;
   onSignOut: () => void;
   onOpenNotifications: () => void;
+  /** When set, the palette searches files in this repository as well. */
+  repo?: { owner: string; name: string };
+  /** Current ref context used for file result blob links (defaults to `main`). */
+  ref?: string;
 }
 
 type PaletteTone = 'accent' | 'success' | 'info' | 'purple' | 'warning' | 'danger';
@@ -128,13 +135,18 @@ export function LiveCommandPalette({
   onToggleTheme,
   onSignOut,
   onOpenNotifications,
+  repo,
+  ref,
 }: LiveCommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [snapshot, setSnapshot] = useState<SearchSnapshot>(initialSearchSnapshot);
+  const [fileSnapshot, setFileSnapshot] = useState<SearchSnapshot>(initialSearchSnapshot);
   const [selected, setSelected] = useState(0);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const controllerRef = useRef<SearchController | null>(null);
+  const fileControllerRef = useRef<SearchController | null>(null);
+  const repoKey = repo ? `${repo.owner}/${repo.name}` : '';
 
   function getController(): SearchController {
     if (!controllerRef.current) {
@@ -146,7 +158,33 @@ export function LiveCommandPalette({
     return controllerRef.current;
   }
 
-  useEffect(() => () => controllerRef.current?.dispose(), []);
+  function getFileController(): SearchController | null {
+    if (!repo) return null;
+    if (!fileControllerRef.current) {
+      const context = { owner: repo.owner, name: repo.name };
+      fileControllerRef.current = createSearchController({
+        fetchResults: (searchQuery, signal) =>
+          fetchFileSearch(context.owner, context.name, searchQuery, { signal, ref }),
+        onChange: (next) => setFileSnapshot(next),
+      });
+    }
+    return fileControllerRef.current;
+  }
+
+  useEffect(
+    () => () => {
+      controllerRef.current?.dispose();
+      fileControllerRef.current?.dispose();
+    },
+    [],
+  );
+
+  /* Repo/ref context changed: drop the old index results before querying again. */
+  useEffect(() => {
+    fileControllerRef.current?.dispose();
+    fileControllerRef.current = null;
+    setFileSnapshot(initialSearchSnapshot());
+  }, [repoKey, ref]);
 
   /*
    * Reset and focus on open; abort work and restore focus on close.
@@ -161,14 +199,17 @@ export function LiveCommandPalette({
 
     setQuery('');
     setSnapshot(initialSearchSnapshot());
+    setFileSnapshot(initialSearchSnapshot());
     setSelected(0);
     controllerRef.current?.cancel();
+    fileControllerRef.current?.cancel();
 
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 30);
     return () => {
       window.clearTimeout(focusTimer);
       document.body.style.overflow = originalOverflow;
       controllerRef.current?.cancel();
+      fileControllerRef.current?.cancel();
       previousActive?.focus?.();
     };
   }, [open]);
@@ -249,19 +290,46 @@ export function LiveCommandPalette({
     }));
   }, [snapshot, onNavigate]);
 
+  const fileGroup = useMemo<PaletteGroup | null>(() => {
+    if (!repo || fileSnapshot.phase !== 'ready' || fileSnapshot.results.length === 0) {
+      return null;
+    }
+    return {
+      key: 'files',
+      label: `Files in ${repo.owner}/${repo.name}`,
+      items: fileSnapshot.results.map((result) => ({
+        id: `file-result-${result.id}`,
+        title: result.title,
+        subtitle: result.subtitle,
+        meta: result.meta,
+        icon: FileCode2,
+        tone: 'warning',
+        activate: () => onNavigate(result.href),
+      })),
+    };
+  }, [repo, fileSnapshot, onNavigate]);
+
   const trimmedQuery = query.trim();
   const showQuickActions = trimmedQuery.length === 0;
-  const groups = showQuickActions ? [quickActions] : resultGroups;
+  const groups = showQuickActions
+    ? [quickActions]
+    : fileGroup
+      ? [...resultGroups, fileGroup]
+      : resultGroups;
   const flatItems = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 
   const resultSignature =
     snapshot.phase === 'ready'
       ? snapshot.results.map((result) => result.id).join('|')
       : snapshot.phase;
+  const fileSignature =
+    fileSnapshot.phase === 'ready'
+      ? fileSnapshot.results.map((result) => result.id).join('|')
+      : fileSnapshot.phase;
 
   useEffect(() => {
     setSelected(0);
-  }, [query, resultSignature]);
+  }, [query, resultSignature, fileSignature]);
 
   useEffect(() => {
     if (!open) return;
@@ -269,12 +337,19 @@ export function LiveCommandPalette({
     node?.scrollIntoView({ block: 'nearest' });
   }, [selected, open, flatItems.length]);
 
-  const isSearching = snapshot.phase === 'loading';
+  const isSearching =
+    snapshot.phase === 'loading' ||
+    (repo !== undefined && fileSnapshot.phase === 'loading');
+  const fileSearchFailed = repo !== undefined && fileSnapshot.phase === 'error';
   const selectedItem = flatItems[selected];
 
   function handleQueryChange(value: string): void {
     setQuery(value);
     getController().update(value);
+    const fileController = getFileController();
+    if (!fileController) return;
+    if (value.trim().length >= MIN_SEARCH_LENGTH) fileController.update(value);
+    else fileController.cancel();
   }
 
   function activateItem(item: PaletteItem | undefined): void {
@@ -399,6 +474,22 @@ export function LiveCommandPalette({
       );
     }
 
+    if (fileSearchFailed && snapshot.phase === 'ready' && flatItems.length === 0) {
+      return (
+        <div className="palette-empty" role="alert">
+          <span className="palette-empty__icon">
+            <AlertTriangle />
+          </span>
+          <div className="palette-empty__title">File search is unavailable</div>
+          <div className="palette-empty__body">{errorMessage(fileSnapshot.error)}</div>
+          <Button size="sm" onClick={() => getFileController()?.retry()}>
+            <RefreshCw />
+            Retry file search
+          </Button>
+        </div>
+      );
+    }
+
     if (isSearching) {
       return <PaletteSkeleton />;
     }
@@ -411,8 +502,9 @@ export function LiveCommandPalette({
           </span>
           <div className="palette-empty__title">No matches for “{trimmedQuery}”</div>
           <div className="palette-empty__body">
-            Try a repository name, a pull request or issue number, or a person’s name. File
-            search arrives with the code index.
+            {repo
+              ? `Try a file path in ${repo.owner}/${repo.name}, a repository name, a pull request or issue number, or a person’s name.`
+              : 'Try a repository name, a pull request or issue number, or a person’s name.'}
           </div>
         </div>
       );
@@ -440,7 +532,11 @@ export function LiveCommandPalette({
             value={query}
             onChange={(event) => handleQueryChange(event.target.value)}
             onKeyDown={handleInputKeyDown}
-            placeholder="Search repositories, pull requests, issues and people…"
+            placeholder={
+              repo
+                ? `Search ${repo.owner}/${repo.name} files, repositories, people…`
+                : 'Search repositories, pull requests, issues and people…'
+            }
             aria-label="Search ForgeLite"
             role="combobox"
             aria-expanded="true"
@@ -475,6 +571,22 @@ export function LiveCommandPalette({
             )
           )}
         </div>
+
+        {repo && (
+          <div className="palette-scope">
+            <span className="palette-scope__context">
+              <FolderGit2 />
+              {repo.owner}/{repo.name}
+              {ref && <span className="palette-scope__branch">{ref}</span>}
+            </span>
+            {fileSnapshot.phase === 'ready' && (
+              <span className="palette-scope__tabs">
+                {fileSnapshot.results.length} file
+                {fileSnapshot.results.length === 1 ? '' : 's'} indexed for “{trimmedQuery}”
+              </span>
+            )}
+          </div>
+        )}
 
         <div
           className="palette-results"
@@ -513,6 +625,9 @@ export function LiveCommandPalette({
             (snapshot.truncated || snapshot.results.length >= SEARCH_RESULT_LIMIT) && (
               <span className="palette-footer__hint">Top {SEARCH_RESULT_LIMIT} results</span>
             )}
+          {fileSearchFailed && flatItems.length > 0 && (
+            <span className="palette-footer__hint">File search unavailable</span>
+          )}
           <span className="palette-footer__brand">
             <Command />
             ForgeLite search

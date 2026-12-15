@@ -4,6 +4,8 @@ import { setCsrfToken } from '../src/live/api.ts';
 import {
   createPullComment,
   createPullThreadReply,
+  deletePullThreadComment,
+  editPullThreadComment,
   fetchPullDetail,
   fetchPullList,
   fetchRepos,
@@ -179,6 +181,39 @@ test('createPullThreadReply posts the reply anchor and body', async () => {
     line: 40,
     startLine: 38,
   });
+  assert.equal(calls[0]?.headers['X-CSRF-Token'], 'csrf-abc');
+});
+
+test('editPullThreadComment PATCHes the encoded thread/comment path', async () => {
+  setCsrfToken('csrf-abc');
+  queued.push(jsonResponse(200, { number: 142 }));
+  await editPullThreadComment(
+    'nimbus-labs',
+    'nimbus',
+    142,
+    'thread/17',
+    'comment 9',
+    'Updated wording.',
+  );
+  assert.equal(calls[0]?.method, 'PATCH');
+  assert.equal(
+    calls[0]?.url,
+    '/api/repos/nimbus-labs/nimbus/pulls/142/threads/thread%2F17/comments/comment%209',
+  );
+  assert.deepEqual(calls[0]?.body, { body: 'Updated wording.' });
+  assert.equal(calls[0]?.headers['X-CSRF-Token'], 'csrf-abc');
+});
+
+test('deletePullThreadComment DELETEs the encoded comment path without a body', async () => {
+  setCsrfToken('csrf-abc');
+  queued.push(new Response(null, { status: 204 }));
+  await deletePullThreadComment('nimbus-labs', 'nimbus', 142, 'thread-17', '101');
+  assert.equal(calls[0]?.method, 'DELETE');
+  assert.equal(
+    calls[0]?.url,
+    '/api/repos/nimbus-labs/nimbus/pulls/142/threads/thread-17/comments/101',
+  );
+  assert.equal(calls[0]?.body, undefined);
   assert.equal(calls[0]?.headers['X-CSRF-Token'], 'csrf-abc');
 });
 

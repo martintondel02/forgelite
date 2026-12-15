@@ -4,10 +4,17 @@ import type {
   EditIssueStateRequest,
   IssueComment,
   IssueDetail,
+  IssueLabelOption,
   IssueListResponse,
+  IssueMilestoneOption,
   IssueState,
+  PatchIssueMetadataRequest,
 } from '@forgelite/shared';
 import { apiRequest } from '../api.ts';
+import {
+  normalizeLabelOptions,
+  normalizeMilestoneOptions,
+} from './issue-metadata.ts';
 
 /**
  * Typed client for the ForgeLite issue endpoints.
@@ -23,6 +30,9 @@ import { apiRequest } from '../api.ts';
  * - `POST   /api/repos/:owner/:repo/issues`
  * - `POST   /api/repos/:owner/:repo/issues/:number/comments`
  * - `PATCH  /api/repos/:owner/:repo/issues/:number` (`{ state }`)
+ * - `GET    /api/repos/:owner/:repo/labels` (metadata editor)
+ * - `GET    /api/repos/:owner/:repo/milestones?state=all` (metadata editor)
+ * - `PATCH  /api/repos/:owner/:repo/issues/:number/metadata`
  */
 
 export type IssueListState = 'open' | 'closed' | 'all';
@@ -137,6 +147,80 @@ export function updateIssueState(
 ): Promise<IssueDetail> {
   const request: EditIssueStateRequest = { state };
   return apiRequest<IssueDetail>(issuePath(owner, repo, number), {
+    method: 'PATCH',
+    body: request,
+  });
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Metadata editing                                                    */
+/* ------------------------------------------------------------------ */
+
+/** `/api/repos/:owner/:repo/labels` — the repository label catalogue. */
+export function repoLabelsPath(owner: string, repo: string): string {
+  return `/api/repos/${encodePathSegment(owner)}/${encodePathSegment(repo)}/labels`;
+}
+
+/** Milestone filter accepted by the BFF. */
+export type MilestoneListState = 'open' | 'closed' | 'all';
+
+/**
+ * `/api/repos/:owner/:repo/milestones?state=all` — the repository milestone
+ * catalogue used by the editor. `state=all` is the default because clearing or
+ * replacing a closed milestone requires it to be selectable.
+ */
+export function repoMilestonesPath(
+  owner: string,
+  repo: string,
+  state: MilestoneListState = 'all',
+): string {
+  return `/api/repos/${encodePathSegment(owner)}/${encodePathSegment(repo)}/milestones?state=${state}`;
+}
+
+/** `/api/repos/:owner/:repo/issues/:number/metadata`. */
+export function issueMetadataPath(owner: string, repo: string, number: number): string {
+  return `${issuePath(owner, repo, number)}/metadata`;
+}
+
+/**
+ * Repository labels. The response is normalised defensively (colours, ids,
+ * duplicate rows) before the editor renders it.
+ */
+export async function fetchLabels(
+  owner: string,
+  repo: string,
+  signal?: AbortSignal,
+): Promise<IssueLabelOption[]> {
+  const payload = await apiRequest<unknown>(repoLabelsPath(owner, repo), { signal });
+  return normalizeLabelOptions(payload);
+}
+
+/** Repository milestones, normalised and sorted for the `<select>`. */
+export async function fetchMilestones(
+  owner: string,
+  repo: string,
+  options: { state?: MilestoneListState; signal?: AbortSignal } = {},
+): Promise<IssueMilestoneOption[]> {
+  const payload = await apiRequest<unknown>(
+    repoMilestonesPath(owner, repo, options.state ?? 'all'),
+    { signal: options.signal },
+  );
+  return normalizeMilestoneOptions(payload);
+}
+
+/**
+ * Replace editable issue metadata. Omitted fields are untouched by the BFF;
+ * the response is the refreshed detail, so callers never have to guess what
+ * Forgejo normalised (label colours, milestone title, assignee casing).
+ */
+export function updateIssueMetadata(
+  owner: string,
+  repo: string,
+  number: number,
+  request: PatchIssueMetadataRequest,
+): Promise<IssueDetail> {
+  return apiRequest<IssueDetail>(issueMetadataPath(owner, repo, number), {
     method: 'PATCH',
     body: request,
   });

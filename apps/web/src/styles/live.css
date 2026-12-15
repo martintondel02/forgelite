@@ -1000,3 +1000,42 @@
     display: none;
   }
 }
+
+/* --------------------------- Live user profile -------------------- */
+.live-user-empty-bio {
+  color: var(--text-quaternary);
+  font-style: italic;
+}
+.live-user-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.live-user-facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-quaternary);
+  font-size: 9.5px;
+}
+.live-user-facts > div > span:last-child {
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 9.5px;
+}
+.live-user-note {
+  margin: 0;
+  color: var(--text-quaternary);
+  font-size: 9.5px;
+  line-height: 1.55;
+}
+.live-user-note .mono {
+  color: var(--text-tertiary);
+}
+.live-user-side-skeleton {
+  border-radius: 9px;
+}

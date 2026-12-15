@@ -64,6 +64,11 @@ origin.
 | `PATCH …/pulls/:number` | Close/reopen (`{ state: 'open' | 'closed' }`). |
 | `POST …/pulls/:number/threads/:threadId/replies` | Reply to an inline review thread. |
 | `POST …/pulls/:number/threads/:threadId/resolve` | Resolve/unresolve an inline review thread. |
+| `PATCH …/pulls/:number/threads/:threadId/comments/:commentId` | Edit an inline thread comment (BFF recreates it upstream). |
+| `DELETE …/pulls/:number/threads/:threadId/comments/:commentId` | Delete an inline thread comment. |
+| `GET /api/repos/:owner/:repo/search/files?q=&limit=` | Repo-scoped file search for the command palette. |
+| `GET /api/users/:login` | Live user profile (`ForgeLiteUserProfile`). |
+| `GET /api/search?q=&limit=` | Global palette search (repositories, PRs, issues, people). |
 | `GET /api/repos/:owner/:repo/actions/runs` | Actions run list (`limit`/`page`/`status`). |
 | `GET /api/repos/:owner/:repo/actions/runs/:runId` | Run detail: jobs, steps, status. |
 | `GET …/actions/runs/:runId/jobs/:jobId/logs` | Job/step log text (read-only). |
@@ -99,10 +104,21 @@ page load). The sign-out flow also walks `POST /auth/logout` →
   gentle 60 s visible-tab refresh. Skeleton, retryable error and empty states.
 - **Routes** — `/` (dashboard), `/repos/:owner/:repo/pulls` (live list),
   `/repos/:owner/:repo/pull/:number[/conversation|commits|checks|files]` (live
-  detail), `/repos/:owner/:repo/actions` (live run list) and
-  `/repos/:owner/:repo/actions/runs/:runId` (live run detail with job logs).
-  In-app links (`<a href="/...">`) navigate client-side; browser
-  back/forward work.
+  detail), `/repos/:owner/:repo/issues[/:number]`,
+  `/repos/:owner/:repo/actions` (live run list),
+  `/repos/:owner/:repo/actions/runs/:runId` (live run detail with job logs) and
+  `/users/:login` (live profile). In-app links (`<a href="/...">`) navigate
+  client-side; browser back/forward work.
+- **Command palette** — global `/api/search` groups (repositories, PRs,
+  issues, people) plus a repo-scoped **Files** group when the current route has
+  a repository context; file results navigate to
+  `/repos/:owner/:repo/blob/:ref/:path` and people to `/users/:login`. Honest
+  empty/error states; no fake results.
+- **User profiles** — `/users/:login` renders `ForgeLiteUserProfile` with the
+  prototype profile language: avatar/name/login/admin, bio, company, location,
+  website, followers/following/public-repo stats and the public repository
+  list (linked to the live PR list until the code explorer is wired).
+  Loading skeleton, 404 and retryable error states.
 - **Actions** — run list with paging/refresh/status filters and honest
   empty/error states; run detail with dependency/job/step metadata, lazy job
   logs with ANSI rendering and polling while a run is active. Read-only in
@@ -110,8 +126,9 @@ page load). The sign-out flow also walks `POST /auth/logout` →
 - **Live indicator** — "Live" chips in the header, dashboard eyebrow and
   footer. There are no fixture fallbacks in live mode: if the API is down the
   surface says so instead of showing demo numbers.
-- **Unwired routes** — repository code, issues, settings and admin still show
-  an honest "not wired to the live API yet" screen.
+- **Unwired routes** — repository code, settings and admin still show an honest
+  "not wired to the live API yet" screen. (Code explorer integration is a
+  separate slice; file-search results currently land on that honest screen.)
 
 ## Live pull requests (phase 1)
 
@@ -140,14 +157,15 @@ with a live adapter and persistence bridge:
   the refreshed detail shows the persisted threads. Replies go through the
   replies endpoint and resolve/unresolve through the resolve endpoint; both are
   optimistic with error toasts and a server refresh. Drafts survive unrelated
-  refreshes and are labelled "Draft" (they publish with the review); thread
-  edit/delete is hidden because there is no endpoint for it.
+  refreshes and are labelled "Draft" (they publish with the review). Thread
+  comment edit/delete are live for the current user's persisted comments; the
+  UI notes that Forgejo models edits as delete + create upstream (the thread
+  anchor and replies are preserved).
 - **Capabilities keep unbacked controls honest.** Live mode hides prototype
   controls without an endpoint instead of pretending to persist: PR creation,
   reviewer/assignee/label/milestone/linked-issue editing, "ready for review",
-  check re-runs, reactions, the `forge pr merge` CLI hint and thread
-  comment edit/delete. Real conversation comments, inline threads, reviews and
-  resolves are saved.
+  check re-runs, reactions and the `forge pr merge` CLI hint. Real conversation
+  comments, inline threads, replies, resolves, edits and deletes are saved.
 - Real Forgejo actors (author, reviewers, timeline authors, session user) are
   registered in the existing user directory, so prototype `Avatar`/`UserLink`
   render real names and avatar URLs (with generated fallbacks).
@@ -162,9 +180,14 @@ with a live adapter and persistence bridge:
 src/live/
   config.ts        VITE_LIVE_API flag + live-served route matchers
   api.ts           typed same-origin client, ApiError, CSRF, apiRequest
-  pulls-api.ts     GET repos/pulls/detail + review/merge/comment/state mutations
+  pulls-api.ts     GET repos/pulls/detail + review/merge/comment/state and
+                  thread reply/resolve/comment-edit/delete mutations
   pr-adapter.ts    @forgelite/shared DTOs → prototype view models (pure)
   thread-adapter.ts inline review threads → prototype threads; drafts → review comments
+  users-api.ts     GET /api/users/:login client + defensive profile normalisation
+  LiveUserProfile.tsx live `/users/:login` profile screen
+  command/         live command palette, global search + repo file search,
+                  notifications inbox, keyboard/format helpers
   names.ts         initials/hue helpers
   useLiveQuery.ts  minimal fetch/abort/retry state primitive
   theme.ts         shared theme storage + Shift+D (matches demo)
@@ -199,19 +222,22 @@ npm test -w @forgelite/web
 Coverage: logout fallback chain, session-expiry event discipline (401 probe
 silent, API 401 emits once), `fetchRepos` envelope unwrapping, PR list/detail
 URLs and encoded owner/repo, review/merge/comment/PATCH method + body + CSRF
-header, review comments and thread reply/resolve wire shapes, live-served route
-matching, and the DTO→prototype adapters (timeline order, comment counts, merge
-blockers, diff/commit/check and inline-thread mapping, user-directory
-registration).
+header, review comments and thread reply/resolve/edit/delete wire shapes,
+repo file-search URL/encoding/normalisation, user-profile URL/normalisation,
+live-served route matching (dashboard, PRs, issues, Actions, users), palette
+result grouping (people/files) and the DTO→prototype adapters (timeline order,
+comment counts, merge blockers, diff/commit/check and inline-thread mapping,
+user-directory registration).
 
 ## Remaining parity work
 
-Live: session, dashboard, PR list/detail, review, merge, close/reopen,
-conversation comments, inline review threads (draft+review submission,
-replies, resolve), and the Actions run list/run detail/job logs (read-only: no
-dispatch, re-run or cancel yet). Still demo-only: repository/code, issues,
-settings and instance admin. Next steps: PR creation, reviewer/metadata
-editing, thread comment edit/delete once the BFF exposes it, Actions mutations,
-Forgejo web-URL routing for commit/issue links, SSE for logs/notifications, and
-eventually replacing `useLiveQuery` with TanStack Query plus an
+Live: session, dashboard, command palette (global + repo files + people),
+user profiles, PR list/detail, review, merge, close/reopen, conversation
+comments, inline review threads (draft+review submission, replies, resolve,
+edit/delete), issues and the Actions run list/run detail/job logs (read-only:
+no dispatch, re-run or cancel yet). Still demo-only: repository code explorer,
+settings and instance admin. Next steps: wire the code explorer route so file
+results open the real viewer, PR creation, reviewer/metadata editing, Actions
+mutations, Forgejo web-URL routing for commit links, SSE for logs/notifications,
+and eventually replacing `useLiveQuery` with TanStack Query plus an
 OpenAPI-generated client (see `docs/FORGELITE_PRODUCTION_SPEC.md` §5.9).

@@ -200,11 +200,14 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
                         autoFocus
                         submitLabel="Save changes"
                         initialValue={comment.body}
-                        hint="Press Escape to cancel"
+                        hint={
+                          capabilities.threadEditRecreates
+                            ? 'Edits are recreated upstream; the thread and replies are kept'
+                            : 'Press Escape to cancel'
+                        }
                         onSubmit={(body) => {
                           editThreadComment(thread.id, comment.id, body);
                           setEditingId(null);
-                          pushToast({ title: 'Comment updated', variant: 'success' });
                         }}
                         onCancel={() => setEditingId(null)}
                       />
@@ -227,7 +230,11 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
                               }
                             />
                           )}
-                          {own && capabilities.threadEditing && !isDraft && (
+                          {own &&
+                            capabilities.threadEditing &&
+                            !isDraft &&
+                            (comment.persisted === true ||
+                              !capabilities.pendingDraftThreads) && (
                             <div className="pr-comment__actions">
                               <button
                                 type="button"
@@ -241,7 +248,6 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
                                 className="pr-comment__action pr-comment__action--danger"
                                 onClick={() => {
                                   deleteThreadComment(thread.id, comment.id);
-                                  pushToast({ title: 'Comment deleted', variant: 'info' });
                                 }}
                               >
                                 <Trash2 /> Delete
@@ -272,6 +278,7 @@ export function ReviewThreadCard({ thread, showLocation, className }: ReviewThre
                       author: currentUser.login,
                       body,
                       createdAt: new Date().toISOString(),
+                      persisted: false,
                     });
                     setReplyOpen(false);
                   }}

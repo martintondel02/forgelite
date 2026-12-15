@@ -29,6 +29,18 @@ test('pull request list and detail tabs are live-served', () => {
   }
 });
 
+test('repository code tree and blob routes are live-served', () => {
+  for (const path of [
+    '/repos/nimbus-labs/nimbus',
+    '/repos/nimbus-labs/nimbus/',
+    '/repos/nimbus-labs/nimbus/tree/main',
+    '/repos/nimbus-labs/nimbus/tree/main/src/components',
+    '/repos/nimbus-labs/nimbus/blob/main/src/App.tsx',
+  ]) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
 test('issues list and detail are live-served', () => {
   for (const path of [
     '/repos/nimbus-labs/nimbus/issues/',
@@ -49,9 +61,14 @@ test('actions list and run detail are live-served', () => {
   }
 });
 
+test('user profile routes are live-served', () => {
+  for (const path of ['/users/elena-k', '/users/elena-k/']) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
 test('unwired or malformed routes are not live-served', () => {
   for (const path of [
-    '/repos/nimbus-labs/nimbus',
     '/repos/nimbus-labs/nimbus/commit/deadbeef',
     '/repos/nimbus-labs/nimbus/actions/runs',
     '/repos/nimbus-labs/nimbus/issues/not-a-number',
@@ -59,6 +76,9 @@ test('unwired or malformed routes are not live-served', () => {
     '/repos/nimbus-labs/nimbus/pull/not-a-number',
     '/admin',
     '/settings/profile',
+    '/users',
+    '/users/',
+    '/users/elena-k/settings',
   ]) {
     assert.equal(isLiveServedPath(path), false, path);
   }

@@ -1,0 +1,384 @@
+/* ------------------------------------------------------------------ */
+/* Live code explorer additions                                        */
+/*                                                                    */
+/* Layered on top of the shared `styles/code.css` classes: everything   */
+/* here is live-only chrome (skeleton wrappers, clone menu, empty       */
+/* states, small masthead/toolbar adjustments). No shared style file    */
+/* is modified.                                                        */
+/* ------------------------------------------------------------------ */
+
+.lc-page {
+  padding-bottom: 56px;
+}
+
+.lc-masthead {
+  /* The live shell header already provides the global chrome. */
+  padding-bottom: 16px;
+}
+
+.lc-description--empty {
+  color: var(--text-quaternary);
+  font-style: italic;
+}
+
+.lc-commit {
+  min-width: 0;
+}
+
+.lc-commit__message {
+  max-width: 290px;
+  color: var(--text-secondary);
+}
+
+.lc-commit__author {
+  color: var(--text-quaternary);
+}
+
+.lc-repo-actions {
+  flex: none;
+}
+
+/* ----------------------------- Clone menu -------------------------- */
+.lc-clone {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+}
+
+.lc-clone__group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lc-clone__label {
+  font-size: 10px;
+  font-weight: 620;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-quaternary);
+}
+
+.lc-clone__copy {
+  flex: none;
+}
+
+.lc-clone__url {
+  display: block;
+  padding: 7px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.lc-clone__hint {
+  margin-top: 2px;
+  color: var(--text-quaternary);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+/* ------------------------------ Toolbar ---------------------------- */
+.lc-toolbar {
+  margin-top: 16px;
+}
+
+.lc-breadcrumb__part {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+/* Directory columns: the live table has Name/Type/Size, so the shared
+   commit-oriented column widths would leave a huge type column. */
+@media (min-width: 821px) {
+  .lc-directory .code-table__head,
+  .lc-directory .code-table__row {
+    grid-template-columns: minmax(0, 1.7fr) 132px 96px;
+  }
+}
+
+/* ------------------------------- Body ------------------------------ */
+.lc-body {
+  padding-bottom: 28px;
+}
+
+.lc-content {
+  padding-top: 8px;
+  padding-bottom: 28px;
+}
+
+.lc-state-card {
+  overflow: hidden;
+}
+
+.lc-content .live-state {
+  min-height: 320px;
+}
+
+.lc-state-card .live-state {
+  padding: 34px 28px;
+}
+
+/* --------------------------- Tree additions ------------------------ */
+.lc-tree__group {
+  display: contents;
+}
+
+.lc-tree__skeleton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding-right: 8px;
+  overflow: hidden;
+}
+
+.lc-tree__children {
+  display: contents;
+}
+
+.lc-tree__error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding-right: 8px;
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+}
+
+.lc-tree__error svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--danger);
+}
+
+.lc-tree__error button {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 560;
+}
+
+.lc-tree__state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 12px;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+
+.lc-tree__state-detail {
+  color: var(--text-quaternary);
+  font-size: 10.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------- File additions ------------------------ */
+.lc-file__head {
+  row-gap: 8px;
+}
+
+.lc-file__copy {
+  flex: none;
+}
+
+.lc-file__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.lc-file__toolbar-hint {
+  color: var(--text-quaternary);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lc-file-state {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 26px 22px;
+}
+
+.lc-file-state__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  color: var(--text-tertiary);
+}
+
+.lc-file-state__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.lc-file-state h2 {
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+
+.lc-file-state p {
+  margin-top: 3px;
+  max-width: 640px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.lc-file-state > .btn {
+  margin-left: auto;
+  flex: none;
+}
+
+/* --------------------------- README additions ---------------------- */
+.lc-readme__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* --------------------------- Skeleton layout ----------------------- */
+.lc-skeleton-masthead {
+  display: block;
+}
+
+.lc-skeleton-nav {
+  padding: 13px 0;
+}
+
+.lc-skeleton-nav .page-wrap {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.lc-content-skeleton {
+  padding-top: 16px;
+  padding-bottom: 40px;
+}
+
+.lc-skeleton-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.lc-skeleton-file {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.lc-main-skeleton {
+  min-width: 0;
+}
+
+.lc-skeleton-table .code-table__row {
+  pointer-events: none;
+}
+
+/* ---------------------------- Responsive --------------------------- */
+@media (max-width: 900px) {
+  .lc-commit__message {
+    max-width: 180px;
+  }
+}
+
+@media (max-width: 760px) {
+  .lc-page .tip::before,
+  .lc-page .tip::after {
+    display: none;
+  }
+
+  .repo-masthead__top {
+    flex-wrap: wrap;
+  }
+
+  .lc-repo-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 0;
+  }
+
+  .lc-commit__author {
+    display: none;
+  }
+
+  .lc-commit__message {
+    max-width: 150px;
+  }
+
+  .lc-file__head {
+    flex-wrap: wrap;
+  }
+
+  .lc-file__actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .lc-file-state {
+    flex-wrap: wrap;
+  }
+
+  .lc-file-state > .btn {
+    margin-left: 0;
+  }
+
+  .lc-file__toolbar-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .lc-commit__message {
+    max-width: 112px;
+  }
+
+  .lc-masthead .repo-meta-row {
+    row-gap: 6px;
+  }
+
+  .lc-file__copy {
+    flex: 1 1 auto;
+  }
+
+  .menu:has(.lc-clone) {
+    max-width: calc(100vw - 24px);
+  }
+}
