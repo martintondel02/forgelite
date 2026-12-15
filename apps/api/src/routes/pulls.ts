@@ -705,7 +705,7 @@ export async function loadPullDetail(
     throw new ApiError(404, 'not_found', 'The requested pull request was not found.')
   }
 
-  const [reviewsRaw, commentsRaw, commitsRaw, files, checks, overlays] = await Promise.all([
+  const [reviewsRaw, commentsRaw, commitsRaw, diff, checks, overlays] = await Promise.all([
     client
       .get<ForgejoPullReview[]>(`${base}/pulls/${number}/reviews`, {
         limit: DETAIL_SUBRESOURCE_LIMIT,
@@ -728,6 +728,7 @@ export async function loadPullDetail(
       .catch(() => new Map<string, ThreadResolutionRecord>()),
   ])
 
+  const files = diff.files
   const rawReviews = asArray<ForgejoPullReview>(reviewsRaw)
   const reviews = rawReviews.map(toPullReview)
   const comments = asArray<ForgejoIssueComment>(commentsRaw)
@@ -749,7 +750,7 @@ export async function loadPullDetail(
   // the diff is authoritative; non-zero upstream stats are kept as-is because
   // a truncated diff would otherwise undercount a large PR.
   const rawChangedFiles = typeof raw.changed_files === 'number' ? raw.changed_files : 0
-  if (rawChangedFiles === 0 && files.length > 0) {
+  if (rawChangedFiles === 0 && files.length > 0 && !diff.truncated) {
     summary.changedFiles = files.length
     summary.additions = files.reduce((total, file) => total + file.additions, 0)
     summary.deletions = files.reduce((total, file) => total + file.deletions, 0)
@@ -813,17 +814,19 @@ async function loadPullDiff(
   client: ForgejoClient,
   base: string,
   number: number,
-): Promise<PullDiffFile[]> {
+): Promise<{ files: PullDiffFile[]; truncated: boolean }> {
   try {
     const response = await client.getText(`${base}/pulls/${number}.diff`)
     let text = response.text
+    let truncated = false
     if (Buffer.byteLength(text, 'utf8') > MAX_DIFF_TEXT_BYTES) {
+      truncated = true
       text = Buffer.from(text, 'utf8').subarray(0, MAX_DIFF_TEXT_BYTES).toString('utf8')
     }
-    return parseUnifiedDiff(text).files
+    return { files: parseUnifiedDiff(text).files, truncated }
   } catch {
     // Diff rendering is a degraded path: the detail still renders metadata.
-    return []
+    return { files: [], truncated: false }
   }
 }
 

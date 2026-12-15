@@ -159,12 +159,16 @@ function readBearerToken(request: FastifyRequest): string | null {
  * Bearer-only agent authentication. Session cookies are intentionally ignored
  * here; a browser session alone is never enough for `/api/agent/*`.
  */
-async function requireAgentLogin(services: Services, request: FastifyRequest): Promise<string> {
+async function requireAgentLogin(
+  services: Services,
+  request: FastifyRequest,
+  options: { fresh?: boolean } = {},
+): Promise<string> {
   const token = readBearerToken(request)
   if (token === null) {
     throw new ApiError(401, 'agent_unauthorized', 'A valid agent token is required.')
   }
-  const verified = await services.agentTokens.verify(token)
+  const verified = await services.agentTokens.verify(token, options)
   if (verified === null) {
     throw new ApiError(401, 'agent_unauthorized', 'A valid agent token is required.')
   }
@@ -236,7 +240,7 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services): v
 
   // ── POST /api/agent/tasks (agent Bearer token) ───────────────────────────
   app.post('/api/agent/tasks', async (request, reply) => {
-    const login = await requireAgentLogin(services, request)
+    const login = await requireAgentLogin(services, request, { fresh: true })
     const body = parseJsonBody<CreateTaskBody>(request, createTaskSchema)
     await assertRepoAccess(services, login, body.repo)
 
@@ -269,7 +273,7 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services): v
 
   // ── PATCH /api/agent/tasks/:id (agent Bearer token, own task only) ───────
   app.patch('/api/agent/tasks/:id', async (request, reply) => {
-    const login = await requireAgentLogin(services, request)
+    const login = await requireAgentLogin(services, request, { fresh: true })
     const id = readAgentTaskId(request.params)
     const body = parseJsonBody<UpdateTaskBody>(request, updateTaskSchema)
 

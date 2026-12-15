@@ -320,15 +320,20 @@ describe('session and config', () => {
     await app.close()
   })
 
-  it('warms the Forgejo version into the first session bootstrap', async () => {
-    const { app } = await buildTestApp([
+  it('warms the Forgejo version into the authenticated session bootstrap', async () => {
+    const { app, config, store } = await buildTestApp([
       {
         method: 'GET',
         path: '/api/v1/version',
         respond: () => jsonResponse({ version: '17.0.3' }),
       },
     ])
-    const session = await app.inject({ method: 'GET', url: '/api/session' })
+    const auth = await createTestSession(config, store)
+    const session = await app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { cookie: sessionCookieHeader(auth) },
+    })
     expect(session.statusCode).toBe(200)
     expect(session.json().instance.forgejoVersion).toBe('17.0.3')
     await app.close()

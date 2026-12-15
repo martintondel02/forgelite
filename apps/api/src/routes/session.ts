@@ -11,12 +11,17 @@ import { getSession } from '../plugins/session.js'
  */
 export function registerSessionRoutes(app: FastifyInstance, services: Services): void {
   app.get('/api/session', async (request) => {
-    const instance = await services.instanceInfoWithVersion()
     const session = getSession(request)
     if (!session) {
-      const body: SessionResponse = { authenticated: false, instance }
+      // Never block the unauthenticated sign-in boot on a version probe; warm
+      // the cache in the background so the post-login session usually has it.
+      if (services.cachedVersion() === null) {
+        void services.probeVersion().catch(() => undefined)
+      }
+      const body: SessionResponse = { authenticated: false, instance: services.instanceInfo() }
       return body
     }
+    const instance = await services.instanceInfoWithVersion()
     const body: SessionResponse = {
       authenticated: true,
       user: sessionUser(session.record),

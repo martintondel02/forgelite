@@ -16,6 +16,7 @@ const BOB_TOKEN = 'bob-agent-pat-0123456789'
 interface AgentHarness {
   routes: FakeRoute[]
   setRepoStatus: (status: number) => void
+  setTokenRevoked: (revoked: boolean) => void
 }
 
 /**
@@ -25,12 +26,13 @@ interface AgentHarness {
  */
 function makeAgentRoutes(): AgentHarness {
   let repoStatus = 200
+  let tokenRevoked = false
   const routes: FakeRoute[] = [
     {
       method: 'GET',
       path: (url) => url.pathname === '/api/v1/user',
       respond: (_url, call) => {
-        if (call.headers.authorization === `token ${ALICE_TOKEN}`) {
+        if (!tokenRevoked && call.headers.authorization === `token ${ALICE_TOKEN}`) {
           return jsonResponse({ login: 'alice' })
         }
         if (call.headers.authorization === `token ${BOB_TOKEN}`) {
@@ -53,7 +55,11 @@ function makeAgentRoutes(): AgentHarness {
       },
     },
   ]
-  return { routes, setRepoStatus: (status) => { repoStatus = status } }
+  return {
+    routes,
+    setRepoStatus: (status) => { repoStatus = status },
+    setTokenRevoked: (revoked) => { tokenRevoked = revoked },
+  }
 }
 
 async function buildAgentTestApp(overrides: Record<string, string | undefined> = {}) {
@@ -63,7 +69,11 @@ async function buildAgentTestApp(overrides: Record<string, string | undefined> =
     RATE_LIMIT_API_MAX_PER_MINUTE: '10000',
     ...overrides,
   })
-  return { ...built, setRepoStatus: harness.setRepoStatus }
+  return {
+    ...built,
+    setRepoStatus: harness.setRepoStatus,
+    setTokenRevoked: harness.setTokenRevoked,
+  }
 }
 
 type AgentTestApp = Awaited<ReturnType<typeof buildAgentTestApp>>['app']
@@ -235,6 +245,30 @@ describe('agent Bearer authentication', () => {
     expect(userCall!.headers.authorization).toBe(`token ${badToken}`)
     expect(userCall!.headers.cookie).toBeUndefined()
     expect(repoCalls(fake)).toHaveLength(0)
+  })
+
+  it('re-verifies revoked tokens for mutations even after a positive cache hit', async () => {
+    const { app, setTokenRevoked } = await buildAgentTestApp()
+    const created = await createTaskRequest(app, ALICE_TOKEN)
+    expect(created.statusCode).toBe(201)
+    const task = created.json() as AgentTask
+
+    // The successful POST above primed the positive-login cache.
+    setTokenRevoked(true)
+    const patch = await patchTaskRequest(app, ALICE_TOKEN, task.id, { status: 'completed' })
+    expect(patch.statusCode).toBe(401)
+    expect(patch.json()).toMatchObject({ error: { code: 'agent_unauthorized' } })
+
+    const post = await createTaskRequest(app, ALICE_TOKEN)
+    expect(post.statusCode).toBe(401)
+
+    // The stored task was not modified by the rejected mutation.
+    const list = await listAgentTasks(app, ALICE_TOKEN)
+    expect(list.statusCode).toBe(200)
+    const items = (list.json() as { items: AgentTask[] }).items
+    expect(items).toHaveLength(1)
+    expect(items[0]!.status).toBe('running')
+    await app.close()
   })
 
   it('still applies Origin/Sec-Fetch-Site checks to agent mutations', async () => {

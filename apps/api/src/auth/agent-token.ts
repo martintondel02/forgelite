@@ -9,8 +9,10 @@ import { APP_VERSION } from '../version.js'
  * `GET {baseUrl}/api/v1/user` with `Authorization: token <pat>` (the upstream
  * check itself, never forwarded to other Forgejo calls). Only a positive
  * `{ login }` result is cached, keyed by the SHA-256 hash of the token so the
- * raw secret is not kept in memory. Malformed tokens never reach the network
- * and every failure mode returns `null` (fail closed).
+ * raw secret is not kept in memory. Mutations pass `{ fresh: true }` to bypass
+ * the cache so a revoked PAT cannot create or modify tasks during the TTL.
+ * Malformed tokens never reach the network and every failure mode returns
+ * `null` (fail closed).
  */
 
 /** Forgejo login shape accepted from the verified `/user` response. */
@@ -72,12 +74,17 @@ export class AgentTokenVerifier {
     }
   }
 
-  async verify(token: string): Promise<VerifiedAgentToken | null> {
+  async verify(
+    token: string,
+    options: { fresh?: boolean } = {},
+  ): Promise<VerifiedAgentToken | null> {
     if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) return null
 
     const cacheKey = hashToken(token)
-    const cached = this.readCache(cacheKey)
-    if (cached !== null) return { login: cached }
+    if (options.fresh !== true) {
+      const cached = this.readCache(cacheKey)
+      if (cached !== null) return { login: cached }
+    }
 
     const login = await this.verifyUpstream(token)
     if (login === null) return null

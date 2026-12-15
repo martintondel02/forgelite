@@ -188,9 +188,10 @@ export class Services {
    * first authenticated page can label the forge version instead of showing
    * "Version pending" forever. A slow or unreachable Forgejo falls back to the
    * cached/unknown value after `timeoutMs` and the probe continues in the
-   * background; it must never block sign-in on a dead upstream.
+   * background; this is used only for authenticated session bootstrap so an
+   * unauthenticated login page is never delayed by a dead upstream.
    */
-  async instanceInfoWithVersion(timeoutMs = 1_200): Promise<InstanceInfo> {
+  async instanceInfoWithVersion(timeoutMs = 500): Promise<InstanceInfo> {
     if (this.cachedVersion() !== null) return this.instanceInfo()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {

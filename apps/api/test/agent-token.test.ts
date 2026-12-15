@@ -116,6 +116,24 @@ describe('AgentTokenVerifier', () => {
     expect(requests).toHaveLength(3)
   })
 
+  it('bypasses the positive cache when fresh verification is requested', async () => {
+    const { fetchImpl, requests } = makeFetch(() => jsonResponse({ login: 'alice' }))
+    const verifier = new AgentTokenVerifier({
+      baseUrl: 'http://forgejo.internal:3000',
+      fetchImpl,
+      cacheTtlMs: 60_000,
+    })
+
+    await expect(verifier.verify(ALICE_TOKEN)).resolves.toEqual({ login: 'alice' })
+    await expect(verifier.verify(ALICE_TOKEN)).resolves.toEqual({ login: 'alice' })
+    expect(requests).toHaveLength(1)
+
+    await expect(verifier.verify(ALICE_TOKEN, { fresh: true })).resolves.toEqual({
+      login: 'alice',
+    })
+    expect(requests).toHaveLength(2)
+  })
+
   it('does not cache negative results', async () => {
     let status = 401
     const { fetchImpl, requests } = makeFetch(() =>

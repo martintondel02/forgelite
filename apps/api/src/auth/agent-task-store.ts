@@ -304,10 +304,10 @@ export class PostgresAgentTaskStore implements AgentTaskStore {
       upsert: `insert into ${table} (id, login, repo, updated_at, task)
         values ($1, $2, $3, $4::timestamptz, $5::jsonb)
         on conflict (id) do update
-          set login = excluded.login,
-              repo = excluded.repo,
+          set repo = excluded.repo,
               updated_at = excluded.updated_at,
-              task = excluded.task`,
+              task = excluded.task
+          where ${table}.login = excluded.login`,
       prune: `delete from ${table}
         where login = $1 and id in (
           select id from ${table}

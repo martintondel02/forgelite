@@ -109,8 +109,8 @@ Browser routes use the normal session cookie and CSRF protection:
 Agent routes authenticate only with `Authorization: Bearer <token>`; a browser
 session alone is not accepted. They have no CSRF token and are exempt from the
 session/CSRF hook, but Origin/Sec-Fetch-Site checks still apply and the Bearer
-token is verified against Forgejo on every request (positive results are cached
-up to 60 seconds).
+token is verified against Forgejo on every request for mutations; read-only
+calls may reuse a positive result cached for up to 60 seconds.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -144,9 +144,10 @@ Limits and storage:
   protection is enforced.
 - The token is not stored by the task API, not logged and not placed in the
   prompt. Do not paste it into the playbook, commits or PR descriptions.
-- Token revocation is immediate for Git operations (Forgejo enforces it). The
-  Agents task API may accept a revoked token for up to the 60-second verification
-  cache window; task reporting does not grant code access.
+- Token revocation is immediate for Git operations (Forgejo enforces it) and for
+  task create/update (those routes re-verify the PAT upstream even after a cache
+  hit). The read-only task list may accept a revoked token for up to the
+  60-second verification cache window; it grants no code access.
 - The agent only talks to the public Git host for Git and to the OpenGit BFF for
   task reporting. The Forgejo API remains private.
 - Task text is rendered as plain React text; only a validated `owner/name` and a
