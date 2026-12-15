@@ -57,7 +57,11 @@ export function LiveShell({
 
   const navigate = useCallback(
     (to: string, options: { replace?: boolean; keepScroll?: boolean } = {}) => {
-      if (!to.startsWith('/')) return;
+      if (!to.startsWith('/') || to.startsWith('//')) return;
+      // Auth/API endpoints are never SPA routes. Refuse navigation into them
+      // from an untrusted notification/search/issue link.
+      if (to === '/auth' || to.startsWith('/auth/')) return;
+      if (to === '/api' || to.startsWith('/api/')) return;
       if (options.replace) window.history.replaceState({}, '', to);
       else window.history.pushState({}, '', to);
       setRoute(

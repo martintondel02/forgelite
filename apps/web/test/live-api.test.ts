@@ -87,18 +87,12 @@ test('logout falls back to API_ROUTES.logoutFallback (NOT the canonical route) o
   assert.equal(calls[1]?.url, '/api/auth/logout');
 });
 
-test('logout walks all attempts when the BFF only exposes the redirect route', async () => {
-  queuedResponses.push(apiError(404, 'not_found', 'No such route'));
-  queuedResponses.push(apiError(405, 'method_not_allowed', 'Only GET'));
-  queuedResponses.push(new Response(null, { status: 204 }));
-
-  await logout();
-
-  assert.equal(LOGOUT_ATTEMPTS.length, 3);
+test('logout never uses a state-changing GET', async () => {
   assert.deepEqual(
-    calls.map((call) => `${call.method} ${call.url}`),
-    ['POST /auth/logout', 'POST /api/auth/logout', 'GET /auth/logout'],
+    LOGOUT_ATTEMPTS.map((attempt) => attempt.method),
+    ['POST', 'POST'],
   );
+  assert.equal(LOGOUT_ATTEMPTS.some((attempt) => attempt.method === 'GET'), false);
 });
 
 test('logout treats an already-expired session (401) as success', async () => {

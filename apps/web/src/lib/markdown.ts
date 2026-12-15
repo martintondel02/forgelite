@@ -19,7 +19,37 @@ export function safeMarkdownHref(value: unknown): string | null {
   if (/[\u0000-\u001f\u007f\s]/.test(href)) return null;
   // App-relative paths only. `//host` is protocol-relative and must not pass.
   if (href.startsWith('/')) {
-    return href.startsWith('//') || href.startsWith('/\\') ? null : href;
+    if (href.startsWith('//') || href.startsWith('/\\')) return null;
+
+    // Decode and collapse dot segments before the security check: Fastify
+    // normalizes `/%61uth/logout` and `/x/../auth/logout` to the real route, so
+    // a literal prefix check would be bypassable.
+    let decoded = href;
+    for (let pass = 0; pass < 3; pass += 1) {
+      let next: string;
+      try {
+        next = decodeURIComponent(decoded);
+      } catch {
+        return null;
+      }
+      if (next === decoded) break;
+      decoded = next;
+    }
+    if (/[\u0000-\u001f\u007f\\]/.test(decoded)) return null;
+    let normalized: string;
+    try {
+      const parsed = new URL(decoded, 'https://forgelite.invalid');
+      if (parsed.origin !== 'https://forgelite.invalid') return null;
+      normalized = parsed.pathname;
+    } catch {
+      return null;
+    }
+    // Reject protocol-relative output and BFF auth/API endpoints after the
+    // normalization, including encoded/traversal spellings.
+    if (normalized.startsWith('//')) return null;
+    if (normalized === '/api' || normalized.startsWith('/api/')) return null;
+    if (normalized === '/auth' || normalized.startsWith('/auth/')) return null;
+    return href;
   }
   if (href.startsWith('#')) return href;
   try {

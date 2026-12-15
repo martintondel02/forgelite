@@ -347,14 +347,13 @@ export function fetchDashboard(signal?: AbortSignal): Promise<DashboardResponse>
 
 /**
  * Sign-out attempts in priority order. The canonical route is
- * `POST /auth/logout`; the alias and the redirect variant keep older/overlay
- * BFF builds working. Only 404/405 advance to the next attempt — any other
- * failure is surfaced so the UI can offer a retry.
+ * `POST /auth/logout`; the `/api/auth/logout` alias keeps older/overlay BFF
+ * builds working. Only 404/405 advance to the next attempt — any other failure
+ * is surfaced so the UI can offer a retry.
  */
 export const LOGOUT_ATTEMPTS: ReadonlyArray<{ url: string; method: 'POST' | 'GET' }> = [
   { url: API_ROUTES.logout, method: 'POST' },
   { url: API_ROUTES.logoutFallback, method: 'POST' },
-  { url: API_ROUTES.logout, method: 'GET' },
 ];
 
 /**

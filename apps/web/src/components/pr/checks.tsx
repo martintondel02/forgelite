@@ -14,6 +14,7 @@ import {
 import type { CheckRun } from '../../types';
 import { Button, EmptyState, RelativeTime, Spinner } from '../ui';
 import { cn, plural } from '../../lib/utils';
+import { safeMarkdownHref } from '../../lib/markdown';
 import { usePR } from './context';
 import {
   checksSummary,
@@ -22,6 +23,7 @@ import {
 
 function CheckRow({ check }: { check: CheckRun }) {
   const { rerunChecks, rerunning, capabilities } = usePR();
+  const detailsHref = check.detailsUrl ? safeMarkdownHref(check.detailsUrl) : null;
   const [open, setOpen] = useState(false);
   const isRunning = rerunning.has(check.id) || check.status === 'in_progress';
   const failed =
@@ -72,13 +74,13 @@ function CheckRow({ check }: { check: CheckRun }) {
         <div className="pr-check__meta">
           {check.startedAt && <RelativeTime value={check.startedAt} className="pr-check__time" />}
           <span className="pr-check__duration mono">{isRunning ? 'running' : check.duration}</span>
-          {check.detailsUrl && (
+          {detailsHref && (
             <a
               className="pr-check__details"
-              href={check.detailsUrl}
-              target={/^https?:\/\//i.test(check.detailsUrl) ? '_blank' : undefined}
-              rel={/^https?:\/\//i.test(check.detailsUrl) ? 'noreferrer noopener' : undefined}
-              data-internal={/^https?:\/\//i.test(check.detailsUrl) ? undefined : true}
+              href={detailsHref}
+              target={detailsHref.startsWith('/') ? undefined : '_blank'}
+              rel={detailsHref.startsWith('/') ? undefined : 'noreferrer noopener'}
+              data-internal={detailsHref.startsWith('/') ? true : undefined}
               aria-label={`View the workflow run for ${check.name}`}
             >
               Details <ExternalLink />
