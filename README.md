@@ -83,12 +83,12 @@ VITE_LIVE_API=true npm run dev:web
 - [x] Production monorepo, shared contracts, CI
 - [x] Existing high-craft prototype preserved and buildable
 - [x] BFF foundation: id_token-only OIDC, sessions, Forgejo client, core API
-- [x] Live web path: sign-in, session shell, real dashboard, PR review/merge and Actions run/log views
+- [x] Live web path: sign-in, session shell, dashboard, PRs, Actions, issues, notifications and command-palette search
 - [x] PostgreSQL-backed sessions and deployment stack/runbooks
 - [ ] Repository explorer against real Forgejo data
 - [x] Pull request list/detail/diff, review submission, merge, close/reopen and conversation comments
-- [ ] Inline review comments, threads and resolve
-- [ ] Issues, notifications and command-palette search
+- [x] Inline review comments, threads, replies and resolve
+- [x] Issues list/detail/create/comments, notification inbox and command-palette search
 - [x] Actions run list/detail and job/step log viewer (polling)
 - [ ] Actions live streaming, dispatch, rerun and cancel
 - [ ] Settings, PATs, webhooks, admin telemetry
