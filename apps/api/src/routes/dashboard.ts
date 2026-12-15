@@ -21,10 +21,18 @@ import type {
 } from '../forgejo/types.js'
 
 /**
- * Dashboard aggregation (spec 5.6 responsibility 3, 5.10 cache table):
- * counts plus a recent-activity feed assembled from the user's most recently
- * updated repositories. Cached per user for 20 s; every number comes from
- * Forgejo, nothing is synthesised.
+ * Dashboard aggregation (spec 5.6 responsibility 3, 5.10 cache table).
+ *
+ * - `repositories`, `openIssues`, `openPulls` are exact totals reported by
+ *   Forgejo list endpoints (X-Total-Count).
+ * - `activeRuns` is a bounded recent-repository scan: the user's 5 most
+ *   recently updated repositories, up to 20 runs each, because Forgejo has no
+ *   repo-less Actions endpoint. It is a "active in recent repositories" figure
+ *   (a lower bound), not an instance-wide count — UI copy must say so.
+ * - `activity` is best-effort recent commits/issues/PRs/runs.
+ *
+ * Cached per user for 20 s; every value comes from Forgejo, nothing is
+ * synthesised.
  */
 
 const DASHBOARD_CACHE_TTL_MS = 20_000
@@ -114,6 +122,7 @@ async function buildDashboard(services: Services, login: string): Promise<Dashbo
 
   activity.sort((left, right) => right.createdAt.localeCompare(left.createdAt))
 
+  // Bounded scope: only the recent-repo sample below, not the whole instance.
   const activeRuns = repoActivity.reduce((total, source) => {
     const active = source.runs.filter((run) =>
       ACTIVE_RUN_STATUSES.has(nonEmptyString(run.status) ?? ''),

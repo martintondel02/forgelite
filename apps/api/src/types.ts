@@ -90,7 +90,10 @@ export interface ReadyResponse {
   ready: boolean
   checks: {
     bff: 'ok'
-    /** TODO(production): replace with the PostgreSQL session-store ping. */
+    /**
+     * `SessionStore.checkHealth()`: the in-memory development store always
+     * reports 'ok'; a PostgreSQL store must implement a real ping.
+     */
     sessionStore: 'ok' | 'unavailable'
   }
 }

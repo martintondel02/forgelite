@@ -75,15 +75,15 @@ All routes are same-origin; errors use
 
 | Method | Route | Auth | Response contract |
 | --- | --- | --- | --- |
-| GET | `/api/health` | public | `HealthResponse` — liveness + `upstream: ok\|degraded\|unavailable` |
-| GET | `/api/ready` | public | `ReadyResponse` — BFF + session-store readiness only; stays `200` while Forgejo is down |
+| GET | `/api/health` | public | `HealthResponse` — liveness; returns the **last cached** upstream snapshot and never awaits a probe (safe for a 5 s Docker healthcheck) |
+| GET | `/api/ready` | public | `ReadyResponse` — BFF + `SessionStore.checkHealth()`; `503` only if the configured session store is unhealthy; independent of Forgejo |
 | GET | `/api/health/upstream` | public | `UpstreamStatusResponse` — Forgejo state, version and `checkedAt`; always `200` |
 | GET | `/api/session` | optional | `SessionResponse` — always `200`; includes `user`, `csrfToken`, `instance` when signed in |
 | GET | `/api/config` | public | `ConfigResponse` — clone URLs, public git/SSH settings, feature flags |
 | GET | `/auth/login?returnTo=` | public | `302` to Forgejo authorize; sets signed, short-lived OIDC flow cookie |
 | GET | `/auth/callback` | public | `302` to the validated `returnTo`, or `/?auth_error=<code>` |
 | POST | `/auth/logout` | session | `204`; alias `POST /api/auth/logout`; `GET /auth/logout` supported as a no-JS fallback |
-| GET | `/api/dashboard` | session | `DashboardResponse` — real counts + recent activity, cached 20 s per user |
+| GET | `/api/dashboard` | session | `DashboardResponse` — real totals + recent activity, cached 20 s per user; `activeRuns` is scoped to the 5 most recently updated repos (≤20 runs each) |
 | GET | `/api/notifications` | session | `NotificationsResponse` — inbox + unread count |
 | GET | `/api/repos/:owner/:repo/overview` | session | `RepoOverviewResponse` — repo, branches, tags, latest commit |
 | GET | `/api/repos/:owner/:repo/tree?ref=&path=` | session | `TreeResponse` |
@@ -91,13 +91,19 @@ All routes are same-origin; errors use
 | GET | `/api/repos/:owner/:repo/raw?ref=&path=` | session | raw bytes **download** (4 MiB cap): always `attachment`, `nosniff`, sandbox CSP, `private` cache; non-inert MIME coerced to `application/octet-stream` |
 
 `/api/health` is liveness: it returns `200` while the process is serving and
-includes the current upstream state so the SPA can show a banner. `/api/ready`
-is for load-balancer decisions and covers only the BFF and its own persistence —
-a Forgejo outage must not take the SPA's server out of rotation, because cached
+reports the **last cached** upstream snapshot immediately — it never awaits a
+Forgejo probe, so a Docker/Caddy healthcheck with a short timeout cannot be
+blocked by a hung upstream (a refresh runs in the background for the next call
+and the SPA banner). `/api/ready` is for load-balancer decisions and covers only
+the BFF process and the configured session store (`SessionStore.checkHealth()`;
+the in-memory dev store always reports `ok`). It returns `503` only if the store
+reports itself unhealthy, and is deliberately independent of Forgejo — an
+upstream outage must not take the SPA's server out of rotation, because cached
 and read-only data plus the upstream banner must keep working (spec 7.4).
-Forgejo reachability is reported explicitly and separately by
-`/api/health/upstream` (always `200`; `degraded` means the API answered with an
-error, `unavailable` means it could not be reached within the timeout).
+Forgejo reachability is the only thing `GET /api/health/upstream` reports
+(always `200`; `degraded` means the API answered with an error, `unavailable`
+means it could not be reached within the timeout); it is the route that actually
+probes and caches the version.
 
 `auth_error` codes redirected to the SPA: `state_mismatch`, `missing_code`,
 `provider_error`, `missing_id_token`, `invalid_id_token`, `identity_mismatch`,
@@ -123,7 +129,8 @@ exits before binding a port, naming the variable but never echoing its value.
 | `LOG_LEVEL` | no | `info` | pino level (`silent` in tests) |
 | `COOKIE_SECURE` | no | `true` in production | `Secure` + `__Host-` cookies; set `false` only for local HTTP dev |
 | `APP_ORIGIN` | no | origin of `OIDC_REDIRECT_URI` | Allowed browser Origin for mutating requests |
-| `TRUST_PROXY` | no | `false` | Set `true` behind Caddy so `request.ip` and protocol reflect `X-Forwarded-*` |
+| `TRUST_PROXY` | no | `false` | Fastify `trustProxy`: `true`, `false`, or a pinned reverse-proxy IP/CIDR such as `172.31.0.2/32`. Only that hop's `X-Forwarded-*` is trusted (required for correct per-IP rate limiting behind Caddy) |
+| `RATE_LIMIT_API_MAX_PER_MINUTE` | no | `300` | Conservative global read limiter for `/api/*`, keyed by session login with `request.ip` fallback; `/api/health*` and `/api/ready` are exempt |
 | `FORGEJO_TIMEOUT_MS` | no | `8000` | Upstream request timeout |
 | `SESSION_IDLE_TTL_MINUTES` | no | `720` | Idle session timeout (12 h) |
 | `SESSION_ABSOLUTE_TTL_HOURS` | no | `168` | Absolute session lifetime (7 d) |
@@ -250,23 +257,38 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
   `ReadyResponse` live in `src/types.ts` because they are not yet in
   `packages/shared` (not edited by this task). They should move there before
   the web client grows against them.
-- **OIDC discovery/signing on Forgejo 17.x** is implemented against documented
-  Forgejo behaviour, not a live instance in this environment (spec Phase 0
-  gate). Discovery is optional: public endpoints are rewritten to the internal
-  origin, and the fallback derives internal token + JWKS URLs. Verify the exact
-  issuer value and `JWT_SIGNING_ALGORITHM` against the pinned release; with
-  RS256 the internal JWKS path must be reachable from the BFF.
-- **Readiness vs upstream**: `/api/ready` is deliberately independent of
-  Forgejo (BFF + session store only); `/api/health/upstream` is the explicit
-  upstream signal. Load-balancer and orchestrator probes should use
-  `/api/ready` (or `/api/health`), never an upstream-dependent check.
-- **Dashboard `activeRuns`** aggregates the 5 most recently updated repos
-  because Forgejo has no repo-less Actions endpoint. Counts are cached for 20 s.
+- **OIDC discovery/signing was verified against a real Forgejo 17.0.3
+  instance** (`docs/verification.md`): user-owned confidential OAuth app, state/
+  nonce/PKCE login, OIDC discovery, RS256 `id_token` verified through the
+  internal JWKS, access/refresh tokens discarded, `/api/v1/user` resolved via
+  `X-WEBAUTH-USER`, and real session/dashboard/repo reads. Discovery remains
+  optional at runtime: public endpoints are rewritten to the internal origin and
+  the fallback derives internal token + JWKS URLs. The Phase 0 caveat applies
+  only to the **CI/scripted contract-test gate**, which has no live Forgejo
+  service container; pin the tested Forgejo release and re-run that gate before
+  upgrades.
+- **Readiness vs upstream**: `/api/ready` checks the BFF process and the
+  configured session store via `SessionStore.checkHealth()`. The in-memory
+  development store always reports `ok` (so readiness cannot flap), while a
+  future PostgreSQL store must implement a short-timeout ping and can make the
+  route return `503` — TODO(production). `/api/health/upstream` is the explicit
+  upstream signal; `/api/health` is liveness with a cached snapshot. Load-balancer
+  and orchestrator probes should use `/api/ready` (or `/api/health`), never an
+  upstream-dependent check.
+- **Dashboard `activeRuns` scope**: it is a bounded scan of the user's 5 most
+  recently updated repositories (≤20 runs each) because Forgejo has no
+  repo-less Actions endpoint. It is a lower-bound "active in recent
+  repositories" figure, not an instance-wide count — UI copy should label it
+  accordingly (e.g. "active in recent repositories"). `repositories`,
+  `openIssues` and `openPulls` are exact totals. Aggregate cached 20 s per user.
 - **Owner type** (`user` vs `organization`) is inferred via `GET /orgs/{owner}`
   with a 404→user fallback and a 2 min cache; Forgejo's repo DTO has no type
   flag.
-- **Rate limiting** is an in-process fixed-window placeholder on `/auth/*`;
-  production multi-replica deployments need Redis/Valkey counters.
+- **Rate limiting**: per-process fixed-window placeholders — `/auth/login`
+  (30/min/IP) and `/auth/callback` (60/min/IP), plus a global authenticated
+  `/api/*` read limiter (`RATE_LIMIT_API_MAX_PER_MINUTE`, default 300/min, keyed
+  by session login with an IP fallback; health probes exempt). Production
+  multi-replica deployments need Redis/Valkey counters so quotas are shared.
 - **Not implemented** (outside this task): PRs/issues/reviews/actions routes,
   SSE log streaming, search, blame, webhook relay, preferences/persistence.
 - Activity/notification `href`s are app-relative paths (`/repos/{owner}/{repo}/...`)

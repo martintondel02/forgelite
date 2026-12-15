@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import { z } from 'zod'
 import { originOf, stripTrailingSlash } from './lib/url.js'
 
@@ -18,6 +19,52 @@ const booleanish = z
     return value === 'true' || value === '1' || value === 'yes' || value === 'on'
   })
 
+const BOOLEANISH_TEXT = /^(true|false|1|0|yes|no|on|off)$/i
+
+/**
+ * Fastify `trustProxy` accepts booleans, IPs/CIDRs, arrays of them or a
+ * function. ForgeLite deployments pin the exact reverse-proxy address
+ * (e.g. `172.31.0.2/32`) so `X-Forwarded-For` is trusted from that hop only —
+ * never from arbitrary clients or the whole private range.
+ */
+function isIpOrCidr(value: string): boolean {
+  const slash = value.indexOf('/')
+  if (slash === -1) return isIP(value) !== 0
+  const address = value.slice(0, slash)
+  const prefixText = value.slice(slash + 1)
+  if (!/^\d{1,3}$/.test(prefixText)) return false
+  const version = isIP(address)
+  if (version === 0) return false
+  const prefix = Number(prefixText)
+  return version === 4 ? prefix >= 0 && prefix <= 32 : prefix >= 0 && prefix <= 128
+}
+
+function parseTrustProxy(value: string): boolean | string {
+  const normalized = value.trim()
+  if (BOOLEANISH_TEXT.test(normalized)) {
+    return ['true', '1', 'yes', 'on'].includes(normalized.toLowerCase())
+  }
+  if (isIpOrCidr(normalized)) return normalized
+  throw new Error('invalid trust proxy value')
+}
+
+const trustProxySchema = z
+  .union([z.boolean(), z.string().trim().min(1).max(200)])
+  .default(false)
+  .superRefine((value, ctx) => {
+    if (
+      typeof value === 'string' &&
+      !BOOLEANISH_TEXT.test(value.trim()) &&
+      !isIpOrCidr(value.trim())
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'expected a boolean or an IP/CIDR such as "172.31.0.2/32" or "127.0.0.1/32"',
+      })
+    }
+  })
+  .transform((value) => (typeof value === 'string' ? parseTrustProxy(value) : value))
+
 /**
  * Environment schema. Required variables are deployment facts; anything with
  * a default is documented in README.md and apps/api/.env.example.
@@ -29,7 +76,8 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
-  TRUST_PROXY: booleanish.default(false),
+  TRUST_PROXY: trustProxySchema,
+  RATE_LIMIT_API_MAX_PER_MINUTE: z.coerce.number().int().min(1).max(1_000_000).default(300),
 
   FORGEJO_PUBLIC_URL: z.url(),
   FORGEJO_INTERNAL_URL: z.url(),
@@ -60,7 +108,9 @@ export type Config = {
   port: number
   host: string
   logLevel: string
-  trustProxy: boolean
+  /** Fastify trustProxy: boolean or a pinned IP/CIDR of the reverse proxy. */
+  trustProxy: boolean | string
+  rateLimitApiMaxPerMinute: number
 
   forgejoPublicUrl: string
   forgejoInternalUrl: string
@@ -148,6 +198,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: raw.HOST,
     logLevel: raw.LOG_LEVEL,
     trustProxy: raw.TRUST_PROXY,
+    rateLimitApiMaxPerMinute: raw.RATE_LIMIT_API_MAX_PER_MINUTE,
 
     forgejoPublicUrl: stripTrailingSlash(raw.FORGEJO_PUBLIC_URL),
     forgejoInternalUrl: stripTrailingSlash(raw.FORGEJO_INTERNAL_URL),
@@ -188,6 +239,7 @@ export function describeConfig(config: Config): Record<string, unknown> {
     forgejoPublicUrl: config.forgejoPublicUrl,
     oidcIssuer: config.oidcIssuer,
     oidcRedirectUri: config.oidcRedirectUri,
+    trustProxy: config.trustProxy,
     cookieSecure: config.cookieSecure,
     publicGitUrl: config.publicGitUrl,
     publicSshPort: config.publicSshPort,

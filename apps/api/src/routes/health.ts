@@ -7,18 +7,25 @@ import { API_SERVICE_NAME, APP_VERSION } from '../version.js'
 /**
  * Health endpoints.
  *
- * - `GET /api/health` — liveness. Always 200 while the process is serving;
- *   includes the current upstream state so dashboards can show a banner.
- * - `GET /api/ready` — readiness for the load balancer: BFF + BFF persistence
- *   only. A Forgejo outage must NOT take the BFF out of rotation (spec 7.4:
- *   the SPA keeps serving cached/read-only data and shows the upstream banner).
- * - `GET /api/health/upstream` — explicit Forgejo reachability, 200 with
+ * - `GET /api/health` — liveness. Always 200 while the process is serving. It
+ *   returns the **last cached** upstream snapshot immediately and never awaits
+ *   a Forgejo probe, so a Docker/Caddy healthcheck with a short timeout cannot
+ *   be blocked by a hung upstream (a refresh is kicked off in the background).
+ * - `GET /api/ready` — readiness for the load balancer: BFF process + the
+ *   configured session store (`SessionStore.checkHealth()`) only. A Forgejo
+ *   outage must NOT take the BFF out of rotation (spec 7.4: the SPA keeps
+ *   serving cached/read-only data and shows the upstream banner).
+ * - `GET /api/health/upstream` — the real Forgejo probe, 200 with
  *   `{ upstream, forgejoVersion, checkedAt }`; never used for load-balancer
  *   decisions.
  */
 export function registerHealthRoutes(app: FastifyInstance, services: Services): void {
   app.get('/api/health', async () => {
-    const upstream = await services.upstreamStatus()
+    // Never await the probe here: healthchecks have hard timeouts. Report the
+    // cached snapshot (which may be 'unavailable' before the first probe) and
+    // refresh in the background for the next call / UI banner.
+    const upstream = services.cachedUpstreamStatus()
+    void services.probeVersion().catch(() => undefined)
     const body: HealthResponse = {
       ok: true,
       service: API_SERVICE_NAME,
@@ -30,11 +37,8 @@ export function registerHealthRoutes(app: FastifyInstance, services: Services): 
 
   app.get('/api/ready', async (_request, reply) => {
     // Readiness is intentionally independent of Forgejo: only the BFF process
-    // and its own persistence determine it.
-    const checks: ReadyResponse['checks'] = {
-      bff: 'ok',
-      sessionStore: services.sessionStoreStatus(),
-    }
+    // and the configured session store determine it.
+    const checks: ReadyResponse['checks'] = await services.checkReadiness()
     const ready = checks.sessionStore === 'ok'
     const body: ReadyResponse = { ready, checks }
     reply.code(ready ? 200 : 503)

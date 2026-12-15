@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ConfigError, loadConfig } from '../src/config.js'
-import { testEnv } from './helpers.js'
+import { testConfig, testEnv } from './helpers.js'
 
 describe('loadConfig', () => {
   it('applies safe defaults and derives deployment settings', () => {
@@ -113,6 +113,33 @@ describe('loadConfig', () => {
     expect(config.oidcRedirectUri).toBe('http://127.0.0.1:5173/auth/callback')
     expect(config.appOrigin).toBe('http://127.0.0.1:5173')
     expect(config.allowedOrigins).toContain('http://127.0.0.1:5173')
+  })
+
+  it('accepts booleans or pinned IP/CIDR values for TRUST_PROXY', () => {
+    expect(loadConfig(testEnv({ TRUST_PROXY: '172.31.0.2/32' })).trustProxy).toBe('172.31.0.2/32')
+    expect(loadConfig(testEnv({ TRUST_PROXY: '127.0.0.1' })).trustProxy).toBe('127.0.0.1')
+    expect(loadConfig(testEnv({ TRUST_PROXY: '2001:db8::/32' })).trustProxy).toBe('2001:db8::/32')
+    expect(loadConfig(testEnv({ TRUST_PROXY: 'true' })).trustProxy).toBe(true)
+    expect(loadConfig(testEnv({ TRUST_PROXY: 'false' })).trustProxy).toBe(false)
+
+    let caught: unknown
+    try {
+      loadConfig(testEnv({ TRUST_PROXY: 'not-a-proxy' }))
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(ConfigError)
+    expect((caught as ConfigError).message).toContain('TRUST_PROXY')
+    // Out-of-range prefixes are rejected as well.
+    expect(() => loadConfig(testEnv({ TRUST_PROXY: '172.31.0.2/64' }))).toThrow(ConfigError)
+  })
+
+  it('defaults the global API read limiter and accepts an override', () => {
+    expect(testConfig().rateLimitApiMaxPerMinute).toBe(300)
+    expect(
+      loadConfig(testEnv({ RATE_LIMIT_API_MAX_PER_MINUTE: '60' })).rateLimitApiMaxPerMinute,
+    ).toBe(60)
+    expect(() => loadConfig(testEnv({ RATE_LIMIT_API_MAX_PER_MINUTE: '0' }))).toThrow(ConfigError)
   })
 
   it('adds Vite dev origins only for non-secure cookies', () => {

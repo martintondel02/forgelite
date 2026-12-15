@@ -1,5 +1,7 @@
-import type { FastifyReply, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { Config } from '../config.js'
 import { ApiError } from '../errors.js'
+import { getSession } from './session.js'
 
 /**
  * In-memory fixed-window rate limiter for sensitive auth routes.
@@ -77,4 +79,44 @@ export function rateLimitPreHandler(
       throw new ApiError(429, 'rate_limited', 'Too many requests. Try again shortly.')
     }
   }
+}
+
+/**
+ * Global read limiter for `/api/*` (spec 5.8/6.5): a conservative per-identity
+ * cap on top of the per-route `/auth/*` limits. Authenticated requests are
+ * keyed by the server-side session login (never by a client claim), anonymous
+ * requests fall back to the transport-derived `request.ip` — which is only
+ * meaningful when `TRUST_PROXY` pins the reverse proxy address. Health probes
+ * are exempt so Docker/Caddy healthchecks are never throttled.
+ *
+ * TODO(production): move the counters to Redis/Valkey so multiple BFF replicas
+ * share them (per-process limiting multiplies the effective quota).
+ */
+const API_RATE_LIMIT_SKIP_PATHS = new Set(['/api/health', '/api/health/upstream', '/api/ready'])
+
+export function registerApiRateLimit(app: FastifyInstance, config: Config): void {
+  const limiter = new FixedWindowRateLimiter({
+    name: 'api-read',
+    windowMs: 60_000,
+    max: config.rateLimitApiMaxPerMinute,
+  })
+
+  app.addHook('preHandler', async (request: FastifyRequest, reply: FastifyReply) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return
+    const pathname = (request.raw.url ?? request.url).split('?')[0] ?? ''
+    if (!pathname.startsWith('/api/')) return
+    if (API_RATE_LIMIT_SKIP_PATHS.has(pathname)) return
+
+    const session = getSession(request)
+    const key = session ? `login:${session.record.login}` : `ip:${request.ip}`
+    const result = limiter.check(key)
+    reply.header('x-ratelimit-limit', String(limiter.max))
+    reply.header('x-ratelimit-remaining', String(result.remaining))
+    reply.header('x-ratelimit-reset', String(Math.ceil(result.resetAt / 1000)))
+    if (!result.allowed) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000))
+      reply.header('retry-after', String(retryAfterSeconds))
+      throw new ApiError(429, 'rate_limited', 'Too many requests. Try again shortly.')
+    }
+  })
 }

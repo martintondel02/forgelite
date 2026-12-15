@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
-import { InMemorySessionStore } from '../src/auth/sessions.js'
+import { InMemorySessionStore, type SessionStore } from '../src/auth/sessions.js'
 import {
   cookiesFromHeaders,
   createFakeForgejo,
@@ -106,32 +106,49 @@ const notificationFixtures = [
 ]
 
 describe('health and readiness', () => {
-  it('keeps the BFF ready when Forgejo is reachable', async () => {
-    const healthy = await buildTestApp([
-      {
-        method: 'GET',
-        path: '/api/v1/version',
-        respond: () => jsonResponse({ version: '17.0.3' }),
-      },
-    ])
-    const health = await healthy.app.inject({ method: 'GET', url: '/api/health' })
+  const unreachableFetch = (async () => {
+    throw new TypeError('connection refused')
+  }) as unknown as typeof fetch
+
+  it('serves /api/health from the cached snapshot without awaiting a slow probe', async () => {
+    const slowFetch = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 750))
+      return jsonResponse({ version: '17.0.3' })
+    }) as unknown as typeof fetch
+
+    const app = await buildApp({
+      config: testConfig(),
+      deps: { forgejoFetch: slowFetch, oidcFetch: slowFetch },
+      logger: false,
+    })
+
+    const startedAt = Date.now()
+    const health = await app.inject({ method: 'GET', url: '/api/health' })
+    const elapsed = Date.now() - startedAt
     expect(health.statusCode).toBe(200)
-    expect(health.json()).toMatchObject({ ok: true, service: 'forgelite-api', upstream: 'ok' })
+    // No snapshot yet: the route reports the cached default, never the probe.
+    expect(health.json()).toMatchObject({ ok: true, service: 'forgelite-api', upstream: 'unavailable' })
     expect(health.headers['x-frame-options']).toBe('DENY')
     expect(health.headers['content-security-policy']).toContain("frame-ancestors 'none'")
+    // The probe takes 750 ms; a healthcheck with a 5 s timeout must not wait.
+    expect(elapsed).toBeLessThan(400)
 
-    const ready = await healthy.app.inject({ method: 'GET', url: '/api/ready' })
-    expect(ready.statusCode).toBe(200)
-    expect(ready.json()).toEqual({ ready: true, checks: { bff: 'ok', sessionStore: 'ok' } })
-
-    const upstream = await healthy.app.inject({ method: 'GET', url: '/api/health/upstream' })
+    // The explicit upstream endpoint performs (and caches) the real check.
+    const upstream = await app.inject({ method: 'GET', url: '/api/health/upstream' })
     expect(upstream.statusCode).toBe(200)
     expect(upstream.json()).toMatchObject({ upstream: 'ok', forgejoVersion: '17.0.3' })
     expect(upstream.json().checkedAt).toMatch(/Z$/)
-    await healthy.app.close()
+
+    const cached = await app.inject({ method: 'GET', url: '/api/health' })
+    expect(cached.json()).toMatchObject({ ok: true, upstream: 'ok' })
+
+    const ready = await app.inject({ method: 'GET', url: '/api/ready' })
+    expect(ready.statusCode).toBe(200)
+    expect(ready.json()).toEqual({ ready: true, checks: { bff: 'ok', sessionStore: 'ok' } })
+    await app.close()
   })
 
-  it('stays ready when Forgejo is degraded or unreachable (readiness is BFF-only)', async () => {
+  it('stays live and ready when Forgejo is degraded or unreachable', async () => {
     const degraded = await buildTestApp([
       {
         method: 'GET',
@@ -139,20 +156,19 @@ describe('health and readiness', () => {
         respond: () => jsonResponse({ message: 'boom' }, { status: 503 }),
       },
     ])
-    const unhealthy = await degraded.app.inject({ method: 'GET', url: '/api/health' })
-    expect(unhealthy.statusCode).toBe(200)
-    expect(unhealthy.json()).toMatchObject({ ok: true, upstream: 'degraded' })
-    const degradedUpstream = await degraded.app.inject({ method: 'GET', url: '/api/health/upstream' })
-    expect(degradedUpstream.statusCode).toBe(200)
-    expect(degradedUpstream.json()).toMatchObject({ upstream: 'degraded', forgejoVersion: null })
+    const unreached = await degraded.app.inject({ method: 'GET', url: '/api/health' })
+    expect(unreached.statusCode).toBe(200)
+    expect(unreached.json()).toMatchObject({ ok: true, upstream: 'unavailable' })
+    const probe = await degraded.app.inject({ method: 'GET', url: '/api/health/upstream' })
+    expect(probe.statusCode).toBe(200)
+    expect(probe.json()).toMatchObject({ upstream: 'degraded', forgejoVersion: null })
+    const cached = await degraded.app.inject({ method: 'GET', url: '/api/health' })
+    expect(cached.json()).toMatchObject({ ok: true, upstream: 'degraded' })
     const ready = await degraded.app.inject({ method: 'GET', url: '/api/ready' })
     expect(ready.statusCode).toBe(200)
     expect(ready.json()).toEqual({ ready: true, checks: { bff: 'ok', sessionStore: 'ok' } })
     await degraded.app.close()
 
-    const unreachableFetch = (async () => {
-      throw new TypeError('connection refused')
-    }) as unknown as typeof fetch
     const orphan = await buildApp({
       config: testConfig(),
       deps: { forgejoFetch: unreachableFetch, oidcFetch: unreachableFetch },
@@ -163,11 +179,98 @@ describe('health and readiness', () => {
     expect(down.json()).toMatchObject({ ok: true, upstream: 'unavailable' })
     const downUpstream = await orphan.inject({ method: 'GET', url: '/api/health/upstream' })
     expect(downUpstream.statusCode).toBe(200)
-    expect(downUpstream.json()).toMatchObject({ upstream: 'unavailable' })
+    expect(downUpstream.json()).toMatchObject({ upstream: 'unavailable', forgejoVersion: null })
     const downReady = await orphan.inject({ method: 'GET', url: '/api/ready' })
     expect(downReady.statusCode).toBe(200)
     expect(downReady.json()).toMatchObject({ ready: true })
     await orphan.close()
+  })
+
+  it('returns 503 from /api/ready only when the configured session store is unhealthy', async () => {
+    const unhealthyStore: SessionStore = {
+      async create() {
+        /* no-op */
+      },
+      async find() {
+        return null
+      },
+      async touch() {
+        /* no-op */
+      },
+      async destroy() {
+        /* no-op */
+      },
+      async checkHealth() {
+        return 'unavailable' as const
+      },
+    }
+    const app = await buildApp({
+      config: testConfig(),
+      deps: { sessionStore: unhealthyStore, forgejoFetch: unreachableFetch, oidcFetch: unreachableFetch },
+      logger: false,
+    })
+
+    const ready = await app.inject({ method: 'GET', url: '/api/ready' })
+    expect(ready.statusCode).toBe(503)
+    expect(ready.json()).toEqual({ ready: false, checks: { bff: 'ok', sessionStore: 'unavailable' } })
+
+    // Liveness is still 200: store health does not affect /api/health.
+    const health = await app.inject({ method: 'GET', url: '/api/health' })
+    expect(health.statusCode).toBe(200)
+    await app.close()
+  })
+
+  it('rate-limits authenticated /api reads per identity, exempting health probes', async () => {
+    const { app, config, store } = await buildTestApp([], {
+      RATE_LIMIT_API_MAX_PER_MINUTE: '2',
+    })
+
+    // Docker/Caddy probes never consume or hit the API quota.
+    expect((await app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'GET', url: '/api/ready' })).statusCode).toBe(200)
+
+    const session = await createTestSession(config, store)
+    const headers = { cookie: sessionCookieHeader(session) }
+    expect((await app.inject({ method: 'GET', url: '/api/session', headers })).statusCode).toBe(200)
+    expect((await app.inject({ method: 'GET', url: '/api/session', headers })).statusCode).toBe(200)
+
+    const limited = await app.inject({ method: 'GET', url: '/api/session', headers })
+    expect(limited.statusCode).toBe(429)
+    expect(limited.json()).toMatchObject({ error: { code: 'rate_limited' } })
+    expect(limited.headers['x-ratelimit-limit']).toBe('2')
+    expect(limited.headers['x-ratelimit-remaining']).toBe('0')
+    expect(limited.headers['retry-after']).toBeDefined()
+
+    // Per-session-login key: another user's quota is independent.
+    const other = await createTestSession(config, store, { login: 'bob' })
+    const otherResponse = await app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { cookie: sessionCookieHeader(other) },
+    })
+    expect(otherResponse.statusCode).toBe(200)
+    await app.close()
+  })
+
+  it('pins TRUST_PROXY to a CIDR and derives per-IP quota keys from X-Forwarded-For', async () => {
+    const { app } = await buildTestApp([], {
+      RATE_LIMIT_API_MAX_PER_MINUTE: '1',
+      TRUST_PROXY: '127.0.0.1/32',
+    })
+    const anonymous = (forwardedFor: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/api/session',
+        headers: { 'x-forwarded-for': forwardedFor },
+      })
+
+    expect((await anonymous('203.0.113.5')).statusCode).toBe(200)
+    // Same client IP hits the per-IP quota.
+    expect((await anonymous('203.0.113.5')).statusCode).toBe(429)
+    // A different client IP gets its own bucket (proves request.ip trusts the
+    // pinned proxy address rather than a fixed value or the proxy's own IP).
+    expect((await anonymous('198.51.100.7')).statusCode).toBe(200)
+    await app.close()
   })
 })
 

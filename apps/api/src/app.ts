@@ -5,6 +5,7 @@ import { describeConfig } from './config.js'
 import { Services, type AppDependencies } from './context.js'
 import { registerSessionPlugin } from './plugins/session.js'
 import { registerSecurityHooks } from './plugins/security.js'
+import { registerApiRateLimit } from './plugins/rate-limit.js'
 import { registerStaticServing } from './plugins/static.js'
 import { registerErrorHandler } from './errors.js'
 import { registerAuthRoutes } from './routes/auth.js'
@@ -70,6 +71,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
 
   registerSessionPlugin(app, services.sessions)
   registerSecurityHooks(app, config, services.sessions)
+  registerApiRateLimit(app, config)
   registerErrorHandler(app)
 
   registerAuthRoutes(app, services)

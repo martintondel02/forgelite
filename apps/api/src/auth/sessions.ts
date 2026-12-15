@@ -33,6 +33,12 @@ export interface SessionStore {
   find(sessionId: string): Promise<SessionRecord | null>
   touch(sessionId: string, lastSeenAt: number): Promise<void>
   destroy(sessionId: string): Promise<void>
+  /**
+   * Readiness probe for the backing store, surfaced by `GET /api/ready`. The
+   * in-memory development store is always 'ok'; a PostgreSQL implementation
+   * must issue a short-timeout ping and report 'unavailable' on failure.
+   */
+  checkHealth(): Promise<'ok' | 'unavailable'>
 }
 
 export interface CookieOptions {
@@ -129,6 +135,11 @@ export class InMemorySessionStore implements SessionStore {
 
   async destroy(sessionId: string): Promise<void> {
     this.records.delete(hashSessionId(sessionId))
+  }
+
+  /** In-memory records cannot become unreachable, so readiness is always 'ok'. */
+  async checkHealth(): Promise<'ok' | 'unavailable'> {
+    return 'ok'
   }
 
   size(): number {

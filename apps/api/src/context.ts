@@ -109,14 +109,14 @@ export class Services {
   }
 
   /**
-   * BFF-owned persistence health for `/api/ready`. The in-memory store is
-   * always available; a PostgreSQL store must ping the database here and
-   * report 'unavailable' instead of leaking a connection error.
+   * Readiness for `/api/ready`: BFF process + configured session store only.
+   * The in-memory development store always reports 'ok' (it cannot become
+   * unreachable); a PostgreSQL store must implement `checkHealth()` with a
+   * short-timeout ping. Forgejo reachability is NOT part of readiness.
    */
-  sessionStoreStatus(): 'ok' | 'unavailable' {
-    // TODO(production): ping the PostgreSQL session store here and return
-    // 'unavailable' when it cannot be reached.
-    return 'ok'
+  async checkReadiness(): Promise<{ bff: 'ok'; sessionStore: 'ok' | 'unavailable' }> {
+    const sessionStore = await this.store.checkHealth()
+    return { bff: 'ok', sessionStore }
   }
 
   instanceInfo(): InstanceInfo {
@@ -132,6 +132,15 @@ export class Services {
   async upstreamStatus(): Promise<UpstreamStatus> {
     const state = await this.probeVersion()
     return state.status
+  }
+
+  /**
+   * Last known Forgejo state without touching the network. `/api/health` uses
+   * this so a Docker/Caddy healthcheck with a short timeout can never be
+   * blocked by a slow upstream probe.
+   */
+  cachedUpstreamStatus(): UpstreamStatus {
+    return this.versionState?.status ?? 'unavailable'
   }
 
   async probeVersion(force = false): Promise<VersionState> {

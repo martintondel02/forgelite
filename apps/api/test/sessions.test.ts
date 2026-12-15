@@ -132,6 +132,12 @@ describe('SessionManager', () => {
     expect(await manager.load('x'.repeat(500))).toBeNull()
   })
 
+  it('reports store health for readiness', async () => {
+    const store = new InMemorySessionStore({ sweepIntervalMs: 0 })
+    await expect(store.checkHealth()).resolves.toBe('ok')
+    store.dispose()
+  })
+
   it('destroys sessions on logout', async () => {
     const { manager } = makeManager()
     const created = await manager.create(identity)
