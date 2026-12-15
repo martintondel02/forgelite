@@ -10,6 +10,8 @@ ForgeLite pairs a purpose-built React experience with **Forgejo as the unmodifie
 
 **Repository:** [github.com/martintondel02/forgelite](https://github.com/martintondel02/forgelite)
 
+[![CI](https://github.com/martintondel02/forgelite/actions/workflows/ci.yml/badge.svg)](https://github.com/martintondel02/forgelite/actions/workflows/ci.yml)
+
 ![ForgeLite prototype dashboard](docs/screenshots/dashboard-dark.png)
 
 ## Architecture

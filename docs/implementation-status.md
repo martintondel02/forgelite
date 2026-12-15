@@ -17,7 +17,7 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 
 ## What is verified locally
 
-- Full monorepo typecheck and build; 81 API tests; the static deployment validator (174 checks).
+- Full monorepo typecheck and build; 85 API tests; the static deployment validator (174 checks); GitHub Actions CI green.
 - Production image build with Podman and a container runtime smoke test.
 - Full OIDC `id_token` login against a real Forgejo 17.0.3 instance, followed by authenticated `/api/session`, dashboard and repository tree/file/raw reads.
 - Details: [verification.md](verification.md).
