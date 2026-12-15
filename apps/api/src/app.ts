@@ -20,6 +20,9 @@ import { registerSearchRoutes } from './routes/search.js'
 import { registerPullRoutes } from './routes/pulls.js'
 import { registerActionRoutes } from './routes/actions.js'
 import { registerNotificationRoutes } from './routes/notifications.js'
+import { registerSettingsRoutes } from './routes/settings.js'
+import { registerWebhookRoutes } from './routes/webhooks.js'
+import { registerAdminRoutes } from './routes/admin.js'
 import { API_SERVICE_NAME, APP_VERSION } from './version.js'
 
 export interface BuildAppOptions {
@@ -92,6 +95,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerPullRoutes(app, services)
   registerActionRoutes(app, services)
   registerNotificationRoutes(app, services)
+  registerSettingsRoutes(app, services)
+  registerWebhookRoutes(app, services)
+  registerAdminRoutes(app, services)
 
   // Static serving is registered last: it installs the SPA fallback not-found
   // handler, and the API routes above always win route matching.

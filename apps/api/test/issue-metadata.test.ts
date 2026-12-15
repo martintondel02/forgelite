@@ -91,6 +91,8 @@ interface MetadataRouteOptions {
   issue?: Record<string, unknown>
   labels?: (url: URL) => Response
   milestones?: (url: URL) => Response
+  /** Issue label list used for the compensating-write snapshot. */
+  issueLabels?: () => Response
   putLabels?: () => Response
   patchIssue?: () => Response
   getIssue?: () => Response
@@ -127,6 +129,11 @@ function metadataRoutes(options: MetadataRouteOptions = {}): FakeRoute[] {
       method: 'PUT',
       path: (url) => url.pathname === `${ISSUE_PATH}/labels`,
       respond: options.putLabels ?? (() => jsonResponse([], { status: 200 })),
+    },
+    {
+      method: 'GET',
+      path: (url) => url.pathname === `${ISSUE_PATH}/labels`,
+      respond: options.issueLabels ?? (() => jsonResponse([labelEnhancement])),
     },
     {
       method: 'PATCH',
@@ -431,8 +438,9 @@ describe('PATCH issue metadata', () => {
     expect(
       JSON.parse(callsTo(fake, 'PUT', `${ISSUE_PATH}/labels`)[1]?.body ?? '{}'),
     ).toEqual({ labels: [11, 12] })
-    // Numeric-only updates never need the label catalogue.
-    expect(callsTo(fake, 'GET', LABELS_PATH)).toHaveLength(1)
+    // Numeric ids are ownership-checked against the catalogue too, so both
+    // requests read it exactly once.
+    expect(callsTo(fake, 'GET', LABELS_PATH)).toHaveLength(2)
     await app.close()
   })
 
@@ -731,6 +739,241 @@ describe('PATCH issue metadata', () => {
     expect(response.statusCode).toBe(502)
     expect(response.json()).toMatchObject({ error: { code: 'upstream_unavailable' } })
     expect(callsTo(fake, 'PUT', `${ISSUE_PATH}/labels`)).toHaveLength(0)
+    await app.close()
+  })
+})
+
+// ── Ownership checks and compensating writes ────────────────────────────────
+
+describe('PATCH issue metadata ownership and compensation', () => {
+  it('rejects numeric label ids that are not in the repository catalogue', async () => {
+    const { app, config, store, fake } = await buildMinimalTestApp(
+      metadataRoutes(),
+      registerIssueRoutes,
+    )
+    const session = await createTestSession(config, store)
+
+    const foreign = await app.inject({
+      method: 'PATCH',
+      url: '/api/repos/acme/proj/issues/3/metadata',
+      headers: jsonHeaders(session),
+      payload: { labels: [999] },
+    })
+    expect(foreign.statusCode).toBe(400)
+    expect(foreign.json()).toMatchObject({
+      error: {
+        code: 'invalid_labels',
+        fieldErrors: { labels: expect.stringContaining('999') },
+      },
+    })
+
+    // A valid name does not excuse a foreign numeric id in the same request.
+    const mixed = await app.inject({
+      method: 'PATCH',
+      url: '/api/repos/acme/proj/issues/3/metadata',
+      headers: jsonHeaders(session),
+      payload: { labels: ['bug', 999] },
+    })
+    expect(mixed.statusCode).toBe(400)
+    expect(mixed.json()).toMatchObject({
+      error: {
+        code: 'invalid_labels',
+        fieldErrors: { labels: expect.stringContaining('999') },
+      },
+    })
+
+    // The catalogue is read to validate ownership, but nothing is written and
+    // no detail read happens.
+    expect(callsTo(fake, 'GET', LABELS_PATH)).toHaveLength(2)
+    expect(callsTo(fake, 'PUT', `${ISSUE_PATH}/labels`)).toHaveLength(0)
+    expect(callsTo(fake, 'PATCH', ISSUE_PATH)).toHaveLength(0)
+    expect(callsTo(fake, 'GET', ISSUE_PATH)).toHaveLength(0)
+    expectSanitizedUpstreamCalls(fake.calls)
+    await app.close()
+  })
+
+  it('rejects a milestone id that does not belong to the repository', async () => {
+    const { app, config, store, fake } = await buildMinimalTestApp(
+      metadataRoutes(),
+      registerIssueRoutes,
+    )
+    const session = await createTestSession(config, store)
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/api/repos/acme/proj/issues/3/metadata',
+      headers: jsonHeaders(session),
+      payload: { milestone: 999 },
+    })
+
+    expect(response.statusCode).toBe(400)
+    expect(response.json()).toMatchObject({
+      error: {
+        code: 'invalid_milestone',
+        fieldErrors: { milestone: expect.any(String) },
+      },
+    })
+    expect(callsTo(fake, 'GET', MILESTONES_PATH)).toHaveLength(1)
+    expect(callsTo(fake, 'PATCH', ISSUE_PATH)).toHaveLength(0)
+    expect(callsTo(fake, 'PUT', `${ISSUE_PATH}/labels`)).toHaveLength(0)
+    await app.close()
+  })
+
+  it('accepts a closed milestone id by checking the all-states catalogue', async () => {
+    const { app, config, store, fake } = await buildMinimalTestApp(
+      metadataRoutes(),
+      registerIssueRoutes,
+    )
+    const session = await createTestSession(config, store)
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/api/repos/acme/proj/issues/3/metadata',
+      headers: jsonHeaders(session),
+      payload: { milestone: 8 },
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(JSON.parse(callsTo(fake, 'PATCH', ISSUE_PATH)[0]?.body ?? '{}')).toEqual({
+      milestone: 8,
+    })
+    // Ownership is validated against all states, so no `state` filter is sent.
+    const milestoneCall = callsTo(fake, 'GET', MILESTONES_PATH)[0]
+    expect(milestoneCall?.url.searchParams.get('state')).toBeNull()
+    await app.close()
+  })
+
+  it('keeps null milestone clearing valid without a catalogue read', async () => {
+    const { app, config, store, fake } = await buildMinimalTestApp(
+      metadataRoutes(),
+      registerIssueRoutes,
+    )
+    const session = await createTestSession(config, store)
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/api/repos/acme/proj/issues/3/metadata',
+      headers: jsonHeaders(session),
+      payload: { milestone: null },
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(JSON.parse(callsTo(fake, 'PATCH', ISSUE_PATH)[0]?.body ?? '{}')).toEqual({
+      milestone: 0,
+    })
+    expect(callsTo(fake, 'GET', MILESTONES_PATH)).toHaveLength(0)
+    await app.close()
+  })
+
+  it('restores the previous labels when the issue edit fails after the labels write', async () => {
+    const { app, config, store, fake } = await buildMinimalTestApp(
+      metadataRoutes({
+        // The issue currently has the "enhancement" label (id 12).
+        issueLabels: () => jsonResponse([labelEnhancement]),
+        patchIssue: () => jsonResponse({ message: 'issue rejected' }, { status: 422 }),
+      }),
+      registerIssueRoutes,
+    )
+    const session = await createTestSession(config, store)
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/api/repos/acme/proj/issues/3/metadata',
+      headers: jsonHeaders(session),
+      payload: { labels: ['bug'], assignees: ['bob'] },
+    })
+
+    expect(response.statusCode).toBe(422)
+    expect(response.json()).toMatchObject({
+      error: { code: 'validation_failed', upstreamStatus: 422 },
+    })
+    const labelWrites = callsTo(fake, 'PUT', `${ISSUE_PATH}/labels`)
+    expect(labelWrites).toHaveLength(2)
+    // Forward write, then the compensating write restores the snapshot.
+    expect(JSON.parse(labelWrites[0]?.body ?? '{}')).toEqual({ labels: [11] })
+    expect(JSON.parse(labelWrites[1]?.body ?? '{}')).toEqual({ labels: [12] })
+    expect(callsTo(fake, 'PATCH', ISSUE_PATH)).toHaveLength(1)
+    expectSanitizedUpstreamCalls(fake.calls)
+    await app.close()
+  })
+
+  it('still returns the original error when the compensating write also fails', async () => {
+    let labelWrites = 0
+    const { app, config, store, fake } = await buildMinimalTestApp(
+      metadataRoutes({
+        issueLabels: () => jsonResponse([labelEnhancement]),
+        putLabels: () => {
+          labelWrites += 1
+          return labelWrites === 1
+            ? jsonResponse([], { status: 200 })
+            : jsonResponse({ message: 'rollback failed' }, { status: 500 })
+        },
+        patchIssue: () => jsonResponse({ message: 'issue rejected' }, { status: 422 }),
+      }),
+      registerIssueRoutes,
+    )
+    const session = await createTestSession(config, store)
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/api/repos/acme/proj/issues/3/metadata',
+      headers: jsonHeaders(session),
+      payload: { labels: ['bug'], assignees: ['bob'] },
+    })
+
+    // The original upstream failure is surfaced, not the rollback failure; the
+    // rollback failure is logged server-side.
+    expect(response.statusCode).toBe(422)
+    expect(response.json()).toMatchObject({
+      error: { code: 'validation_failed', upstreamStatus: 422 },
+    })
+    expect(callsTo(fake, 'PUT', `${ISSUE_PATH}/labels`)).toHaveLength(2)
+    await app.close()
+  })
+
+  it('aborts before writing when the label snapshot cannot be read', async () => {
+    const { app, config, store, fake } = await buildMinimalTestApp(
+      metadataRoutes({
+        issueLabels: () => jsonResponse({ message: 'snapshot failed' }, { status: 500 }),
+      }),
+      registerIssueRoutes,
+    )
+    const session = await createTestSession(config, store)
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/api/repos/acme/proj/issues/3/metadata',
+      headers: jsonHeaders(session),
+      payload: { labels: ['bug'], assignees: ['bob'] },
+    })
+
+    expect(response.statusCode).toBe(502)
+    expect(response.json()).toMatchObject({ error: { code: 'upstream_unavailable' } })
+    // Nothing was mutated because the snapshot failure happened before any write.
+    expect(callsTo(fake, 'PUT', `${ISSUE_PATH}/labels`)).toHaveLength(0)
+    expect(callsTo(fake, 'PATCH', ISSUE_PATH)).toHaveLength(0)
+    await app.close()
+  })
+
+  it('maps a milestone catalogue failure during validation without writing', async () => {
+    const { app, config, store, fake } = await buildMinimalTestApp(
+      metadataRoutes({
+        milestones: () => jsonResponse({ message: 'catalogue down' }, { status: 500 }),
+      }),
+      registerIssueRoutes,
+    )
+    const session = await createTestSession(config, store)
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: '/api/repos/acme/proj/issues/3/metadata',
+      headers: jsonHeaders(session),
+      payload: { milestone: 7 },
+    })
+
+    expect(response.statusCode).toBe(502)
+    expect(response.json()).toMatchObject({ error: { code: 'upstream_unavailable' } })
+    expect(callsTo(fake, 'PATCH', ISSUE_PATH)).toHaveLength(0)
     await app.close()
   })
 })

@@ -61,6 +61,27 @@ test('actions list and run detail are live-served', () => {
   }
 });
 
+test('account settings sections backed by the BFF are live-served', () => {
+  for (const path of ['/settings/profile', '/settings/profile/', '/settings/tokens']) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
+test('the read-only admin overview is live-served', () => {
+  for (const path of ['/admin/overview', '/admin/overview/']) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
+test('repository webhook settings are live-served', () => {
+  for (const path of [
+    '/repos/nimbus-labs/nimbus/settings/webhooks',
+    '/repos/nimbus-labs/nimbus/settings/webhooks/',
+  ]) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
 test('user profile routes are live-served', () => {
   for (const path of ['/users/elena-k', '/users/elena-k/']) {
     assert.equal(isLiveServedPath(path), true, path);
@@ -74,8 +95,16 @@ test('unwired or malformed routes are not live-served', () => {
     '/repos/nimbus-labs/nimbus/issues/not-a-number',
     '/repos/nimbus-labs/nimbus/actions/runs/12/logs',
     '/repos/nimbus-labs/nimbus/pull/not-a-number',
+    '/repos/nimbus-labs/nimbus/settings',
+    '/repos/nimbus-labs/nimbus/settings/general',
+    '/repos/nimbus-labs/nimbus/settings/access',
     '/admin',
-    '/settings/profile',
+    '/admin/runners',
+    '/admin/audit',
+    '/settings',
+    '/settings/appearance',
+    '/settings/notifications',
+    '/settings/tokens/7',
     '/users',
     '/users/',
     '/users/elena-k/settings',

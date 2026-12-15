@@ -91,7 +91,7 @@ VITE_LIVE_API=true npm run dev:web
 - [x] Issues list/detail/create/comments/metadata, notification inbox and command-palette search (files + people)
 - [x] Actions run list/detail and job/step log viewer (polling)
 - [ ] Actions live streaming, dispatch, rerun and cancel
-- [ ] Settings, PATs, webhooks, admin telemetry
+- [x] Account settings/PATs, repository webhooks, admin telemetry
 
 The checkbox list is intentionally honest: the foundation is being built before the full parity surface.
 

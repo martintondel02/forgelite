@@ -49,10 +49,12 @@ import type { ForgejoIssueComment, ForgejoLabel } from '../forgejo/types.js'
  * `IssueSummary` contract stays truthful.
  *
  * Metadata editing (`PATCH .../issues/:number/metadata`) exposes the repository
- * label/milestone catalogues through bounded, paginated reads. Label names in
- * the request are resolved case-insensitively against that catalogue before any
- * write, so an unknown label is a 400 instead of a silent no-op; numeric ids
- * pass straight through. Omitted fields are never touched.
+ * label/milestone catalogues through bounded, paginated reads. Every requested
+ * label (name or numeric id) and non-null milestone id is checked against this
+ * repository's catalogue before any write, so foreign/unknown ids are a 400
+ * instead of a silent upstream no-op or a cross-repository assignment. Omitted
+ * fields are never touched, and when labels plus issue fields are both updated
+ * the labels are snapshotted and restored best-effort if the second write fails.
  */
 
 const DEFAULT_LIST_LIMIT = 30
@@ -342,11 +344,21 @@ export function registerIssueRoutes(app: FastifyInstance, services: Services): v
   // ── PATCH /api/repos/:owner/:repo/issues/:number/metadata ──────────────────
   /**
    * Partial metadata update: labels, assignees and milestone are independent
-   * and an omitted field is never touched. Labels are resolved from names to
-   * ids against the bounded repository label catalogue and replaced through
-   * Forgejo's dedicated labels endpoint; assignees/milestone go through the
-   * issue edit endpoint. If both halves are requested both calls run (labels
-   * first) and the refreshed detail is returned once.
+   * and an omitted field is never touched.
+   *
+   * Ownership is enforced before any write: every requested label (name *and*
+   * numeric id) must exist in this repository's label catalogue, and a non-null
+   * milestone id must exist in its milestone catalogue. That prevents attaching
+   * a foreign repository's label/milestone and turns a mistyped numeric id into
+   * a 400 instead of a silent upstream no-op.
+   *
+   * When both halves are requested, Forgejo has no combined transaction across
+   * its labels endpoint and issue edit endpoint. The BFF snapshots the issue's
+   * current labels, writes labels first, then edits the issue; if the issue
+   * edit fails, the label snapshot is restored best-effort so the caller does
+   * not receive a silently half-applied update. If that compensation also
+   * fails, the original error is still returned and the failure is logged
+   * server-side (a true atomic update is impossible through the upstream API).
    */
   app.patch('/api/repos/:owner/:repo/issues/:number/metadata', async (request) => {
     const session = requireSession(request)
@@ -356,8 +368,8 @@ export function registerIssueRoutes(app: FastifyInstance, services: Services): v
     const body = parseJsonBody<PatchMetadataBody>(request, patchMetadataSchema)
     const base = repoApiPath(owner, repo)
 
-    // Pure body validation and normalization happen before any network call;
-    // a request rejected here never mutates the issue.
+    // Pure body normalization happens before any network call: a request that
+    // fails schema validation can never mutate the issue.
     const editPayload: Record<string, unknown> = {}
     if (body.assignees !== undefined) editPayload.assignees = dedupeAssignees(body.assignees)
     if (body.milestone !== undefined) {
@@ -366,25 +378,41 @@ export function registerIssueRoutes(app: FastifyInstance, services: Services): v
       editPayload.milestone = body.milestone === null ? 0 : body.milestone
     }
 
-    // Label names require the catalogue; unknown names are rejected before the
-    // labels write. Numeric ids are passed through (validated as positive ints).
-    const labelIds =
-      body.labels !== undefined ? await resolveLabelIds(client, base, body.labels) : undefined
+    // Ownership validation runs before any write. The label and milestone
+    // catalogue reads are independent, so they run in parallel.
+    const milestoneId = typeof body.milestone === 'number' ? body.milestone : null
+    const [resolvedLabelIds] = await Promise.all([
+      body.labels !== undefined ? resolveLabelIds(client, base, body.labels) : Promise.resolve(undefined),
+      milestoneId !== null ? assertMilestoneExists(client, base, milestoneId) : Promise.resolve(),
+    ])
 
-    if (labelIds !== undefined) {
-      try {
-        await client.put<unknown>(`${base}/issues/${number}/labels`, { labels: labelIds })
-      } catch (error) {
-        throw mapIssueWriteError(error, 'The issue labels could not be updated.')
-      }
-    }
+    const hasLabelWrite = resolvedLabelIds !== undefined
+    const hasIssueEdit = Object.keys(editPayload).length > 0
 
-    if (Object.keys(editPayload).length > 0) {
+    if (hasLabelWrite && hasIssueEdit) {
+      // Snapshot for the compensating write; a failure here happens before any
+      // mutation, so the caller gets a clean error and unchanged metadata.
+      const originalLabelIds = await loadIssueLabelIds(client, base, number)
+      await writeIssueLabels(client, base, number, resolvedLabelIds)
       try {
-        await client.patch<unknown>(`${base}/issues/${number}`, editPayload)
+        await writeIssueEdit(client, base, number, editPayload)
       } catch (error) {
-        throw mapIssueWriteError(error, 'The issue metadata could not be updated.')
+        try {
+          await client.put<unknown>(`${base}/issues/${number}/labels`, {
+            labels: originalLabelIds,
+          })
+        } catch (rollbackError) {
+          request.log.error(
+            { err: rollbackError, owner, repo, issue: number },
+            'issue metadata rollback failed; labels may differ from the pre-update state',
+          )
+        }
+        throw error
       }
+    } else if (hasLabelWrite) {
+      await writeIssueLabels(client, base, number, resolvedLabelIds)
+    } else if (hasIssueEdit) {
+      await writeIssueEdit(client, base, number, editPayload)
     }
 
     return loadIssueDetail(client, owner, repo, number)
@@ -534,19 +562,26 @@ async function loadMilestoneCatalogue(
  *
  * - numeric entries are validated as positive integers and de-duplicated;
  * - string entries are looked up case-insensitively in the bounded repository
- *   catalogue, so unknown names are rejected before the issue is touched;
+ *   catalogue;
+ * - every requested label (numeric id *and* name) must be present in this
+ *   repository's catalogue. A foreign/unknown id is therefore a 400 instead of
+ *   a silent upstream no-op (`GetLabelsByIDs` drops unknown ids), and a caller
+ *   can never attach another repository's label.
  * - duplicates (by id or case-insensitive name) collapse to a single id.
  *
- * The catalogue read is only performed when a name is present, so a purely
- * numeric update costs a single upstream write.
+ * The catalogue is a bounded scan (RESOLVE_LABEL_CATALOGUE_LIMIT); a repository
+ * with more labels than that treats entries beyond the bound as unknown rather
+ * than guessing.
  */
 async function resolveLabelIds(
   client: ForgejoClient,
   base: string,
   labels: ReadonlyArray<string | number>,
 ): Promise<number[]> {
-  const ids: number[] = []
-  const seenIds = new Set<number>()
+  if (labels.length === 0) return []
+
+  const requestedIds: number[] = []
+  const seenRequestedIds = new Set<number>()
   const names: string[] = []
 
   for (const entry of labels) {
@@ -554,9 +589,9 @@ async function resolveLabelIds(
       if (!Number.isSafeInteger(entry) || entry <= 0) {
         throw invalidLabelsError('Label ids must be positive whole numbers.')
       }
-      if (!seenIds.has(entry)) {
-        seenIds.add(entry)
-        ids.push(entry)
+      if (!seenRequestedIds.has(entry)) {
+        seenRequestedIds.add(entry)
+        requestedIds.push(entry)
       }
       continue
     }
@@ -571,16 +606,31 @@ async function resolveLabelIds(
     names.push(name)
   }
 
-  if (names.length === 0) return ids
-
   const catalogue = await loadLabelCatalogue(client, base, RESOLVE_LABEL_CATALOGUE_LIMIT)
+  const idSet = new Set(catalogue.map((label) => label.id))
   const idByName = new Map<string, number>()
   for (const label of catalogue) {
     const key = label.name.toLowerCase()
     if (!idByName.has(key)) idByName.set(key, label.id)
   }
 
+  const ids: number[] = []
+  const seenIds = new Set<number>()
   const unknown: string[] = []
+
+  // Numeric ids are checked against the same catalogue as names: Forgejo would
+  // otherwise silently discard an id that belongs to a different repository.
+  for (const id of requestedIds) {
+    if (!idSet.has(id)) {
+      unknown.push(`#${id}`)
+      continue
+    }
+    if (!seenIds.has(id)) {
+      seenIds.add(id)
+      ids.push(id)
+    }
+  }
+
   const seenNames = new Set<string>()
   for (const name of names) {
     const key = name.toLowerCase()
@@ -588,7 +638,7 @@ async function resolveLabelIds(
     seenNames.add(key)
     const id = idByName.get(key)
     if (id === undefined) {
-      unknown.push(name)
+      unknown.push(`"${name}"`)
       continue
     }
     if (!seenIds.has(id)) {
@@ -598,16 +648,82 @@ async function resolveLabelIds(
   }
 
   if (unknown.length > 0) {
-    const shown = unknown
-      .slice(0, 5)
-      .map((name) => `"${name}"`)
-      .join(', ')
+    const shown = unknown.slice(0, 5).join(', ')
     const suffix = unknown.length > 5 ? ` and ${unknown.length - 5} more` : ''
     throw invalidLabelsError(
       `Unknown label${unknown.length === 1 ? '' : 's'} in this repository: ${shown}${suffix}.`,
     )
   }
   return ids
+}
+
+/**
+ * Reject a non-null milestone id that does not belong to this repository.
+ * The catalogue is read across all states (closed milestones remain valid
+ * assignments) and is a bounded scan; ids beyond the bound are treated as
+ * unknown rather than guessed. `null` (clear) never calls this.
+ */
+async function assertMilestoneExists(
+  client: ForgejoClient,
+  base: string,
+  milestoneId: number,
+): Promise<void> {
+  const catalogue = await loadMilestoneCatalogue(client, base, 'all', MAX_MILESTONE_OPTIONS)
+  if (!catalogue.some((milestone) => milestone.id === milestoneId)) {
+    throw new ApiError(
+      400,
+      'invalid_milestone',
+      `Milestone ${milestoneId} does not exist in this repository.`,
+      { milestone: 'Choose a milestone from this repository.' },
+    )
+  }
+}
+
+/** Snapshot the issue's current label ids for the best-effort compensation write. */
+async function loadIssueLabelIds(
+  client: ForgejoClient,
+  base: string,
+  number: number,
+): Promise<number[]> {
+  const raw = await client.get<unknown>(`${base}/issues/${number}/labels`)
+  const ids: number[] = []
+  const seen = new Set<number>()
+  for (const item of asUnknownArray(raw)) {
+    if (typeof item !== 'object' || item === null) continue
+    const id = (item as { id?: unknown }).id
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || seen.has(id)) continue
+    seen.add(id)
+    ids.push(id)
+  }
+  return ids
+}
+
+/** Replace an issue's labels (Forgejo `PUT .../issues/{n}/labels`). */
+async function writeIssueLabels(
+  client: ForgejoClient,
+  base: string,
+  number: number,
+  labelIds: readonly number[],
+): Promise<void> {
+  try {
+    await client.put<unknown>(`${base}/issues/${number}/labels`, { labels: labelIds })
+  } catch (error) {
+    throw mapIssueWriteError(error, 'The issue labels could not be updated.')
+  }
+}
+
+/** Edit non-label issue metadata (Forgejo `PATCH .../issues/{n}`). */
+async function writeIssueEdit(
+  client: ForgejoClient,
+  base: string,
+  number: number,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await client.patch<unknown>(`${base}/issues/${number}`, payload)
+  } catch (error) {
+    throw mapIssueWriteError(error, 'The issue metadata could not be updated.')
+  }
 }
 
 /** Trim/dedupe assignee logins case-insensitively (the schema checked format/bounds). */

@@ -31,6 +31,8 @@ export function testEnv(overrides: Record<string, string | undefined> = {}): Nod
     COOKIE_SECURE: 'false',
     PUBLIC_GIT_URL: 'https://git.example.test',
     PUBLIC_SSH_PORT: '2222',
+    WEBHOOK_DNS_CHECK: 'false',
+    WEBHOOK_ALLOW_INSECURE_HTTP: 'true',
     ...overrides,
   }
 }

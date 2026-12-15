@@ -104,6 +104,18 @@ All routes are same-origin; errors use
 | PATCH | `/api/notifications/threads/:id` | session + CSRF | `{ unread: boolean }` → `204`; updates Forgejo read state |
 | POST | `/api/notifications/read-all` | session + CSRF | `204`; marks every Forgejo notification read |
 | GET | `/api/search?q=&limit=` | session | `SearchResponse` — repositories, pull requests, issues and people (file search deferred until an index exists) |
+| GET | `/api/settings/profile` | session | `UserSettings` — merges Forgejo `/user` + `/user/settings`; Forgejo has no company/profile field in this contract |
+| PATCH | `/api/settings/profile` | session + CSRF | `UpdateUserSettingsRequest` → `UserSettings`; bounded fields, http(s)-only website, omitted fields untouched |
+| GET | `/api/settings/tokens` | session | `PersonalAccessToken[]` — token values are never returned; `lastUsedAt` is always `null` (not exposed upstream) |
+| POST | `/api/settings/tokens` | session + CSRF | `CreatePersonalAccessTokenRequest` → `CreatePersonalAccessTokenResponse`; the raw token is returned exactly once and never logged/cached |
+| DELETE | `/api/settings/tokens/:id` | session + CSRF | `204` — revokes by numeric token id |
+| GET | `/api/repos/:owner/:repo/webhooks` | session | `RepositoryWebhook[]` — the secret is never returned; `secretSet` is best-effort because Forgejo hides it |
+| POST | `/api/repos/:owner/:repo/webhooks` | session + CSRF | `CreateRepositoryWebhookRequest` → created `RepositoryWebhook`; URL/SSRF policy validated before Forgejo |
+| PATCH | `/api/repos/:owner/:repo/webhooks/:id` | session + CSRF | `UpdateRepositoryWebhookRequest` → updated; omitted fields are preserved; in-place secret rotation is rejected (`422`) because Forgejo cannot do it |
+| DELETE | `/api/repos/:owner/:repo/webhooks/:id` | session + CSRF | `204` — deletes by numeric webhook id |
+| GET | `/api/admin/overview` | session + verified admin | `AdminOverview` — upstream totals plus bounded runner/job counts |
+| GET | `/api/admin/users?query=&page=&limit=` | session + verified admin | `AdminUserListResponse` — emails are always empty |
+| GET | `/api/admin/runners` | session + verified admin | `AdminRunnerListResponse` — first page of the admin runner fleet |
 
 | GET | `/api/repos/:owner/:repo/actions/runs` | session | `WorkflowRunListResponse` — runs, total, status filters |
 | GET | `/api/repos/:owner/:repo/actions/runs/:runId` | session | `WorkflowRunDetail` — run, jobs and steps |
@@ -266,6 +278,65 @@ tree scan** at the resolved ref (default branch when `ref` is absent):
 `provider_error`, `missing_id_token`, `invalid_id_token`, `identity_mismatch`,
 `session_failed`, `unexpected_error`.
 
+### Settings, repository webhooks and admin (phase 4)
+
+Contracts live in `packages/shared/src/settings.ts`, `webhooks.ts` and
+`admin.ts`. Behaviour worth knowing:
+
+- **Personal access tokens are one-time secrets.** Token create/delete use
+  Forgejo's `/users/{login}/tokens` mutations, which accept only Basic or
+  reverse-proxy authentication; the deployment prerequisite
+  `ENABLE_REVERSE_PROXY_AUTHENTICATION_API=true` is therefore required (the BFF
+  never has a password). Forgejo returns the raw token
+  only in the create response (`AccessToken.sha1`); the BFF maps it into
+  `token` exactly once and never logs, caches or stores it. Only the safe fields
+  (id/name/scopes/created) are listed; `token_last_eight` is not exposed and
+  `lastUsedAt` is `null` because Forgejo does not track it. Scopes are
+  allow-listed against Forgejo's scope vocabulary; omitting `scopes` sends
+  `["all"]` because Forgejo rejects an empty scope list. All settings responses
+  are `Cache-Control: no-store`.
+- **Webhook secrets are write-only.** Responses rebuild an allow-list and drop
+  `config`, `metadata` and `authorization_header`, so a secret can never be
+  returned or echoed. `secretSet` is best-effort: Forgejo 17 does not expose
+  whether a secret is configured, so it is only reliably `true` in the create
+  response (where the BFF knows the request included one).
+- **Webhook writes require repository admin.** Forgejo guards `/hooks` writes
+  with repo-admin permission; the BFF does not pre-check permissions and maps
+  upstream `403` through the shared error contract.
+- **Webhook URLs get a BFF-side SSRF first layer** (`src/lib/webhook-url.ts`):
+  http(s) only, no userinfo/fragments/control characters, bounded length, and
+  default-deny for loopback/private/link-local/CGNAT/metadata IPv4 and IPv6
+  literals plus single-label/container hostnames and `*.local`/`*.internal`
+  names. `WEBHOOK_ALLOW_PRIVATE_TARGETS=true` is the explicit operator opt-in
+  (keep `false` in production). **Forgejo performs the actual delivery**, so its
+  network egress policy and container isolation are the final control; the BFF
+  check is defence in depth. DNS is not resolved synchronously by the BFF.
+- **Webhook event names are Forgejo's, not GitHub's.** The allow-list lives in
+  `src/forgejo/webhooks.ts` (`WEBHOOK_EVENTS`) and mirrors Forgejo's
+  `HookEventType` vocabulary: review/workflow events are granular
+  (`pull_request_review_approved`, `workflow_run_success`, `workflow_job_*`,
+  `issue_milestone`/`pull_request_milestone`). There is no umbrella
+  `workflow_run`, no `milestone` and no commit `status` webhook event, so the
+  SPA's event picker must use these ids; unknown names are rejected with `400`
+  and the allowed list in the field error.
+- **Webhook edits are non-destructive.** Forgejo's edit endpoint resets omitted
+  events to `["push"]` and clears omitted branch filters/authorization headers,
+  so the BFF reads the current hook and echoes everything the client did not
+  change. Forgejo cannot update a webhook secret in place, so a `secret` field
+  on PATCH is rejected with `422`/`fieldErrors.secret`; delete and recreate to
+  rotate. Delivery history and test-delivery are **not exposed**: Forgejo 17 has
+  no reliable API for them and the UI must not imply they exist.
+- **Admin routes re-verify authorisation live.** A login-time
+  `session.record.isAdmin` flag can outlive a demotion, so every
+  `/api/admin/*` request also requires `GET /user` to still report
+  `is_admin: true`. Positive checks are cached for 20 s per login; negative
+  results are not cached and upstream errors fail closed (502/504, no data).
+  Admin responses are `no-store`, and `AdminUserSummary.email` is always empty
+  to avoid a bulk PII export. Counts are upstream totals (`users`,
+  `repositories` = repo search total, open `issues`/`pullRequests`) plus
+  `activeRunners` counted among at most 250 returned runners and `queuedJobs`
+  from Forgejo's unpaginated pending/running job list — no number is invented.
+
 ## Configuration
 
 Validated once at startup with Zod (`src/config.ts`). A misconfigured process
@@ -296,6 +367,9 @@ exits before binding a port, naming the variable but never echoing its value.
 | `OIDC_TOKEN_ENDPOINT` | no | discovered/fallback value rewritten to the internal origin | Pin the server-to-server token endpoint, e.g. `http://forgejo-api:3000/login/oauth/access_token` |
 | `OIDC_JWKS_URI` | no | discovery value rewritten to the internal origin, else `${FORGEJO_INTERNAL_URL}/login/oauth/keys` | JWKS for asymmetric id_token signatures |
 | `WEB_DIST` | no | `../web/dist` relative to `apps/api` | Built SPA directory |
+| `WEBHOOK_ALLOW_INSECURE_HTTP` | no | `false` | Allow `http://` webhook targets. Keep `false`; use HTTPS. |
+| `WEBHOOK_DNS_CHECK` | no | `true` | Resolve webhook hostnames at write time and reject private addresses. Keep `true` in production. |
+| `WEBHOOK_ALLOW_PRIVATE_TARGETS` | no | `false` | Allow repository webhook URLs that target loopback/private/link-local hosts or single-label container names. Keep `false` in production; Forgejo's egress policy remains the final SSRF control |
 
 Never commit real secrets; `apps/api/.env.example` contains safe placeholders.
 
@@ -466,8 +540,9 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
 - **Public profile caps**: only the first 50 public repositories are returned
   and `publicRepos` reflects that returned set; email is hidden for other
   accounts.
-- **Not implemented** (outside this slice): issue detail routes, Actions
-  routes/SSE, blame, webhook relay, preferences/persistence.
+- **Not implemented** (outside this phase): blame, webhook relay and delivery
+  history, webhook test-delivery, Actions SSE log streaming, and persisted user
+  preferences beyond the Forgejo profile fields.
 - Activity/notification `href`s are app-relative paths (`/repos/{owner}/{repo}/...`)
   matching the SPA router; they are not Forgejo UI links.
 - **Raw file previews**: `/raw` is download-only by design. Inert raster images

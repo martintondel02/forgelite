@@ -1,0 +1,62 @@
+/* Live account settings slice — supplements the shared ops-* settings CSS. */
+
+.live-settings-page {
+  padding-bottom: 40px;
+}
+
+.live-settings-user {
+  margin-bottom: 8px;
+}
+
+.live-settings-user__admin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 1px solid var(--accent-border);
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.live-settings-user__admin svg {
+  width: 13px;
+  height: 13px;
+}
+
+.live-settings-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 16px;
+  padding: 0 2px;
+  color: var(--text-quaternary);
+  font-size: 10.5px;
+}
+.live-settings-foot svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.live-settings-foot strong {
+  color: var(--text-tertiary);
+  font-weight: 600;
+}
+
+.live-token-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 2px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.live-token-skeleton:last-child {
+  border-bottom: 0;
+}
+
+/* Long one-time token values must wrap instead of widening the dialog. */
+.ops-token-value code {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}

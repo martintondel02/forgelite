@@ -4,6 +4,9 @@ import type { Route } from '../types';
 import { Button, EmptyState, Kbd } from '../components/ui';
 import { parseRoute } from '../lib/router';
 import { LiveActionsView } from './actions/actions-view';
+import { LiveAdminWorkspace } from './admin';
+import { LiveUserSettingsWorkspace } from './settings';
+import { LiveWebhooksWorkspace } from './webhooks';
 import { LiveDashboard } from './LiveDashboard';
 import { LiveHeader } from './LiveHeader';
 import { LivePullWorkspace } from './LivePullWorkspace';
@@ -23,8 +26,11 @@ import type { LiveTheme } from './theme';
 /**
  * Live shell: sticky live header, footer and route switch.
  *
- * Routes wired in this phase: the dashboard, the repository pull-request list
- * and detail tabs, and the Actions run list/detail. Everything else stays an
+ * Routes wired in this phase: the dashboard, pull requests, issues, Actions,
+ * code, user profiles, account settings (`/settings/profile`,
+ * `/settings/tokens`), repository webhooks
+ * (`/repos/:owner/:repo/settings/webhooks`) and the admin overview
+ * (`/admin/overview`, gated on `user.isAdmin`). Everything else stays an
  * honest "not wired yet" screen; the original demo build is unaffected.
  */
 export function LiveShell({
@@ -113,6 +119,12 @@ export function LiveShell({
           ? `${route.owner}/${route.repo} · Actions`
           : route.view === 'repo-run' && route.owner && route.repo
             ? `${route.owner}/${route.repo} · Run #${route.runId ?? ''}`
+          : route.view === 'repo-settings' && route.owner && route.repo
+            ? `${route.owner}/${route.repo} · Settings`
+          : route.view === 'user-settings'
+            ? 'ForgeLite · Account settings'
+          : route.view === 'admin'
+            ? 'ForgeLite · Instance administration'
             : 'ForgeLite · Live';
   useEffect(() => {
     document.title = title;
@@ -126,11 +138,29 @@ export function LiveShell({
   const isActionsRoute = route.view === 'repo-actions' || route.view === 'repo-run';
   const isCodeRoute = route.view === 'repo-code' && Boolean(route.owner && route.repo);
   const isUserRoute = route.view === 'user-profile' && Boolean(route.userLogin);
+  const isSettingsRoute = route.view === 'user-settings';
+  const isRepoSettingsRoute =
+    route.view === 'repo-settings' && Boolean(route.owner && route.repo);
+  const isAdminRoute = route.view === 'admin';
   const repoLabel =
-    (isPullRoute || isIssueRoute || isActionsRoute || isCodeRoute) && route.owner && route.repo
+    (isPullRoute ||
+      isIssueRoute ||
+      isActionsRoute ||
+      isCodeRoute ||
+      isRepoSettingsRoute) &&
+    route.owner &&
+    route.repo
       ? `${route.owner}/${route.repo}`
       : undefined;
-  const contextLabel = repoLabel ?? (isUserRoute ? `@${route.userLogin}` : undefined);
+  const contextLabel =
+    repoLabel ??
+    (isUserRoute
+      ? `@${route.userLogin}`
+      : isSettingsRoute
+        ? 'Account settings'
+        : isAdminRoute
+          ? 'Instance admin'
+          : undefined);
   const paletteRepo =
     route.owner && route.repo ? { owner: route.owner, name: route.repo } : undefined;
   const paletteRef = route.view === 'repo-code' ? route.refName : undefined;
@@ -215,6 +245,19 @@ export function LiveShell({
             }}
             onBackToRuns={() => navigate(`/repos/${repoLabel}/actions`)}
           />
+        ) : isSettingsRoute ? (
+          <LiveUserSettingsWorkspace section={route.settingsSection ?? 'profile'} />
+        ) : isRepoSettingsRoute && route.owner && route.repo ? (
+          <LiveWebhooksWorkspace
+            owner={route.owner}
+            repo={route.repo}
+            section={route.settingsSection ?? 'general'}
+          />
+        ) : isAdminRoute ? (
+          <LiveAdminWorkspace
+            section={route.settingsSection ?? 'overview'}
+            isAdmin={user.isAdmin}
+          />
         ) : (
           <LiveUnavailable />
         )}
@@ -290,9 +333,9 @@ function LiveUnavailable() {
           body={
             <span>
               The live build currently connects sign-in, the dashboard, pull requests,
-              issues, Actions and user profiles. This route will work once that surface is
-              wired to the ForgeLite API — until then it is only available in the default demo
-              build.
+              issues, Actions, code, user profiles, account settings, repository webhooks and
+              the admin overview. This route will work once that surface is wired to the
+              ForgeLite API — until then it is only available in the default demo build.
             </span>
           }
           actions={

@@ -11,11 +11,11 @@ This page records what was actually exercised while building the foundation. It 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` (web, API, shared) | exit 0 |
-| `npm test` | 458 tests passed (230 API + 228 web; 3 opt-in live-Postgres tests skipped) |
+| `npm test` | 565 tests passed (271 API + 294 web; 3 opt-in live-Postgres tests skipped) |
 | `npm run build` | web + API build successfully; demo SPA is the default local build |
 | `VITE_LIVE_API=true npm run build -w @forgelite/web` | live SPA builds; separate `LiveRoot-*.js` chunk |
 | `python3 deploy/scripts/validate-deployment.py` | 197 checks passed |
-| GitHub Actions CI (`main`) | success: typecheck, 230 API + 228 web tests, demo + live builds, production-image build/smoke, deployment validator |
+| GitHub Actions CI (`main`) | success: typecheck, 271 API + 294 web tests, demo + live builds, production-image build/smoke, deployment validator |
 | Podman production image build | success; live SPA hashed bundle + separate `LiveRoot-*.js` chunk; scoped prod dependencies |
 | Container runtime smoke | user `node` (UID 1000), `/api/health` 200 with upstream unavailable, SPA 200, JSON 404 for unknown API paths |
 
@@ -36,9 +36,11 @@ Verified end to end:
 7. `GET /api/health` / `/api/ready` stayed healthy while the upstream was reachable; `/api/health/upstream` reported the Forgejo version.
 8. A BFF boot against real PostgreSQL 17 created `forgelite_session`, returned `/api/ready` 200 with `sessionStore: "ok"`, and served health while Forgejo was unavailable.
 9. Inline review threads, issues, notification read/unread, and search routes are covered by BFF integration tests. The live Issues, inbox and ⌘K palette were browser-QAed against a temporary mocked BFF (36/36 Issues checks, 15/15 command/inbox checks), including mobile widths and zero console errors.
-10. The repository code explorer was browser-QAed against a mock BFF (50/50 checks: refs, lazy tree, README, blob highlighting, deep links, binary/404/retry, light/dark, 430 px). Issue metadata editing (13/13 checks) and inline comment edit/delete wire paths are covered by API/UI tests.
+10. The repository code explorer was browser-QAed against a mock BFF (50/50 checks: refs, lazy tree, README, blob highlighting, deep links, binary/404/retry, light/dark, 430 px). Issue metadata editing (13/13 checks), settings/tokens/webhooks/admin UI (SSR smoke) and inline comment edit/delete wire paths are covered by API/UI tests.
 
 ### Security hardening after independent audit
+
+- Repository webhook creation requires HTTPS by default, resolves hostnames at write time and rejects private/loopback/link-local answers; private targets require an explicit operator opt-in. Forgejo's delivery egress remains the final SSRF control. PATs require an explicit least-privilege scope (no implicit all-scope token). Admin routes re-verify the live Forgejo admin flag rather than trusting the OIDC login claim.
 
 - Markdown links are restricted to safe app paths and HTTP(S)/mailto; percent-encoded/traversal spellings of `/auth` and `/api` are rejected, and the state-changing `GET /auth/logout` was removed. Logout now requires POST + CSRF.
 - Inline thread resolve and replies require repository write permission; the resolve overlay cannot be self-granted by replying first.

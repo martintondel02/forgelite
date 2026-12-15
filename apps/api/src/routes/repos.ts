@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import type { FileResponse, SearchResponse, SearchResult, TreeResponse } from '@forgelite/shared'
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
+import { TimedCache } from '../lib/cache.js'
 import { ApiError } from '../errors.js'
 import {
   RAW_DOWNLOAD_CSP,
@@ -43,6 +44,8 @@ import type { BranchInfo, RepoOverviewResponse, TagInfo } from '../types.js'
 
 const MAX_FILE_CONTENT_BYTES = 512 * 1024
 const MAX_RAW_BYTES = 4 * 1024 * 1024
+/** Immutable-per-commit tree snapshots are cached briefly to absorb repeated search. */
+const TREE_SEARCH_CACHE_TTL_MS = 30_000
 /** Repository file search bounds (spec Gap E: bounded recursive tree scan). */
 const FILE_SEARCH_MIN_QUERY = 2
 const FILE_SEARCH_MAX_QUERY = 200
@@ -60,6 +63,7 @@ const FILE_SEARCH_MAX_TREE_PAGES = Math.ceil(
  * login through the reverse-proxy identity header; no OAuth token participates.
  */
 export function registerRepoRoutes(app: FastifyInstance, services: Services): void {
+  const treeSearchCache = new TimedCache<TreeScan>(TREE_SEARCH_CACHE_TTL_MS, 100)
   app.get('/api/repos/:owner/:repo/overview', async (request) => {
     const session = requireSession(request)
     const { owner, repo } = readRepoParams(request.params)
@@ -185,7 +189,7 @@ export function registerRepoRoutes(app: FastifyInstance, services: Services): vo
     const resolved = await resolveRef(client, owner, repo, requestedRef)
     const base = repoApiPath(owner, repo)
 
-    const scan = await scanTreeEntries(client, base, resolved.commitSha)
+    const scan = await scanTreeEntries(client, base, resolved.commitSha, treeSearchCache)
     const needle = query.toLowerCase()
     const matches: FileMatch[] = []
     let truncated = scan.truncated
@@ -260,7 +264,11 @@ async function scanTreeEntries(
   client: ForgejoClient,
   base: string,
   commitSha: string,
+  cache: TimedCache<TreeScan>,
 ): Promise<TreeScan> {
+  const cacheKey = `${base}@${commitSha}`
+  const cached = cache.get(cacheKey)
+  if (cached) return cached
   const paths: string[] = []
   let truncated = false
 
@@ -274,6 +282,11 @@ async function scanTreeEntries(
       const path = nonEmptyString(entry.path)
       const type = nonEmptyString(entry.type)
       if (!path || (type !== 'blob' && type !== 'file')) continue
+      // Upstream git trees are untrusted: never carry dot segments, backslashes
+      // or control characters into a link. normalizeRepoPath must be a no-op.
+      if (path.includes('\\') || /[\u0000-\u001f]/.test(path)) continue
+      if (path.split('/').some((segment) => segment === '.' || segment === '..' || segment.length === 0)) continue
+      if (normalizeRepoPath(path) !== path) continue
       paths.push(path)
       if (paths.length >= FILE_SEARCH_MAX_TREE_ENTRIES) {
         truncated = true
@@ -288,7 +301,9 @@ async function scanTreeEntries(
     if (entries.length < FILE_SEARCH_TREE_PAGE_SIZE) break
   }
 
-  return { paths, truncated }
+  const result = { paths, truncated }
+  cache.set(cacheKey, result)
+  return result
 }
 
 /** Rank basename matches above mid-path matches, then prefer shorter paths. */

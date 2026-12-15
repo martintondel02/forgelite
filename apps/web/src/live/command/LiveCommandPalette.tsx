@@ -45,6 +45,7 @@ import {
   type SearchSnapshot,
 } from './search-controller.ts';
 import { resolvePaletteKey, resolveSelection } from './keyboard.ts';
+import { appRelativeHref } from './app-href.ts';
 
 export { useCommandPaletteShortcut } from './use-command-palette-shortcut';
 
@@ -281,10 +282,13 @@ export function LiveCommandPalette({
           meta: result.meta,
           icon: visual.icon,
           tone: visual.tone,
-          activate: () =>
-          onNavigate(
-            result.kind === 'repository' ? `${result.href.replace(/\/$/, '')}/pulls` : result.href,
-          ),
+          activate: () => {
+            const safe = appRelativeHref(result.href);
+            if (!safe) return;
+            onNavigate(
+              result.kind === 'repository' ? `${safe.replace(/\/$/, '')}/pulls` : safe,
+            );
+          },
         } satisfies PaletteItem;
       }),
     }));

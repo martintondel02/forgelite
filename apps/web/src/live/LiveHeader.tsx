@@ -1,4 +1,4 @@
-import { LogOut, Moon, Search, ShieldCheck, Sun } from 'lucide-react';
+import { LogOut, Moon, Search, Settings, Shield, ShieldCheck, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { ForgeLiteUser, InstanceInfo } from '@forgelite/shared';
 import { Badge, Button, IconButton } from '../components/ui';
@@ -63,6 +63,24 @@ export function LiveHeader({
               size="sm"
               onClick={onOpenCommand}
             />
+          )}
+          <a
+            className="icon-btn tip"
+            href="/settings/profile"
+            aria-label="Account settings"
+            data-tip="Account settings"
+          >
+            <Settings />
+          </a>
+          {user.isAdmin && (
+            <a
+              className="icon-btn tip"
+              href="/admin/overview"
+              aria-label="Instance administration"
+              data-tip="Instance admin"
+            >
+              <Shield />
+            </a>
           )}
           <IconButton
             icon={theme === 'dark' ? Sun : Moon}

@@ -19,15 +19,20 @@ export function isLiveDashboardPath(pathname: string): boolean {
 
 /**
  * True for routes this live slice actually serves: dashboard, pull requests,
- * issues, Actions runs and user profiles. Used to clamp OAuth `returnTo` and
- * deep links to real surfaces.
+ * issues, Actions runs, code, user profiles, account settings, repository
+ * webhooks and the admin overview. Used to clamp OAuth `returnTo` and deep
+ * links to real surfaces.
  */
 export function isLiveServedPath(pathname: string): boolean {
   if (isLiveDashboardPath(pathname)) return true;
   const path = pathname.replace(/\/+$/, '');
   /* People profiles are live too (`/users/:login`). */
   if (/^\/users\/[^/]+$/.test(path)) return true;
-  return /^\/repos\/[^/]+\/[^/]+(?:\/(?:pulls|pull\/\d+(?:\/(?:conversation|commits|checks|files))?|issues(?:\/\d+)?|actions|actions\/runs\/[^/]+|tree\/[^/]+(?:\/.*)?|blob\/[^/]+(?:\/.*)?))?$/.test(
+  /* Account settings: only the two sections backed by the BFF. */
+  if (/^\/settings\/(?:profile|tokens)$/.test(path)) return true;
+  /* Instance administration: only the read-only overview in this slice. */
+  if (/^\/admin\/overview$/.test(path)) return true;
+  return /^\/repos\/[^/]+\/[^/]+(?:\/(?:pulls|pull\/\d+(?:\/(?:conversation|commits|checks|files))?|issues(?:\/\d+)?|actions|actions\/runs\/[^/]+|settings\/webhooks|tree\/[^/]+(?:\/.*)?|blob\/[^/]+(?:\/.*)?))?$/.test(
     path,
   );
 }

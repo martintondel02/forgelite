@@ -1,0 +1,39 @@
+/* Live repository webhooks slice — supplements the shared ops-* hook CSS. */
+
+.live-webhooks-page {
+  padding-bottom: 40px;
+}
+
+.live-nav-disabled {
+  opacity: 0.46;
+  cursor: not-allowed;
+}
+.live-nav-disabled:hover {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.live-hook-skeleton {
+  margin-bottom: 12px;
+}
+.live-hook-skeleton .ops-hook__body {
+  display: flex;
+  flex-direction: column;
+}
+
+.live-hook-secret-note {
+  font-size: 10.5px;
+}
+
+.live-hook-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 10px;
+  color: var(--text-quaternary);
+  font-size: 10.5px;
+}
+.live-hook-meta .mono {
+  font-size: 10px;
+}

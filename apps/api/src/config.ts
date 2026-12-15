@@ -102,6 +102,18 @@ const envSchema = z.object({
   PUBLIC_GIT_URL: z.url(),
   PUBLIC_SSH_PORT: z.coerce.number().int().min(1).max(65_535).default(22),
   WEB_DIST: z.string().trim().min(1).optional(),
+
+  // Repository-webhook SSRF guard. Forgejo performs the actual delivery, so
+  // this only gates what the BFF will send to Forgejo. Keep false in
+  // production: loopback/private/link-local targets (including compose service
+  // names such as "forgejo" or "db") are rejected by default.
+  WEBHOOK_ALLOW_PRIVATE_TARGETS: booleanish.default(false),
+  // Webhook URLs must use HTTPS unless the operator explicitly opts into
+  // cleartext delivery (e.g. a local test receiver).
+  WEBHOOK_ALLOW_INSECURE_HTTP: booleanish.default(false),
+  // Resolve webhook hostnames at write time and reject private addresses.
+  // Tests disable this to stay offline; production must keep it enabled.
+  WEBHOOK_DNS_CHECK: booleanish.default(true),
 })
 
 export type Config = {
@@ -144,6 +156,14 @@ export type Config = {
   publicSshPort: number
 
   webDist: string | null
+  /**
+   * Opt-in escape hatch for webhook URLs that target loopback/private/link-local
+   * hosts or single-label container names. Default false; enabling it weakens
+   * the BFF's SSRF first layer (Forgejo's egress policy remains the final one).
+   */
+  webhookAllowPrivateTargets: boolean
+  webhookAllowInsecureHttp: boolean
+  webhookDnsCheck: boolean
 }
 
 /** Placeholder secrets must never reach production. */
@@ -233,6 +253,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicSshPort: raw.PUBLIC_SSH_PORT,
 
     webDist: raw.WEB_DIST ?? null,
+    webhookAllowPrivateTargets: raw.WEBHOOK_ALLOW_PRIVATE_TARGETS,
+    webhookAllowInsecureHttp: raw.WEBHOOK_ALLOW_INSECURE_HTTP,
+    webhookDnsCheck: raw.WEBHOOK_DNS_CHECK,
   }
 }
 
@@ -251,5 +274,6 @@ export function describeConfig(config: Config): Record<string, unknown> {
     publicGitUrl: config.publicGitUrl,
     publicSshPort: config.publicSshPort,
     webDist: config.webDist,
+    webhookAllowPrivateTargets: config.webhookAllowPrivateTargets,
   }
 }

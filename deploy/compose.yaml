@@ -287,6 +287,9 @@ services:
       # fallback). Auth routes have their own stricter limiters.
       RATE_LIMIT_API_MAX_PER_MINUTE: ${RATE_LIMIT_API_MAX_PER_MINUTE:-300}
       RATE_LIMIT_MUTATION_MAX_PER_MINUTE: ${RATE_LIMIT_MUTATION_MAX_PER_MINUTE:-60}
+      WEBHOOK_ALLOW_PRIVATE_TARGETS: ${WEBHOOK_ALLOW_PRIVATE_TARGETS:-false}
+      WEBHOOK_ALLOW_INSECURE_HTTP: ${WEBHOOK_ALLOW_INSECURE_HTTP:-false}
+      WEBHOOK_DNS_CHECK: ${WEBHOOK_DNS_CHECK:-true}
       # Caddy is the only ingress and its address on the isolated proxy network
       # is static. Trust X-Forwarded-For ONLY from that exact address so BFF
       # rate-limit keys use the real client IP and cannot be forged by other

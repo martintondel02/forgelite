@@ -98,6 +98,30 @@ describe('repository file search', () => {
     await app.close()
   })
 
+  it('drops crafted tree paths containing dot segments or backslashes', async () => {
+    const { app, config, store } = await buildTestApp(
+      searchRoutes({
+        entries: [
+          { path: '../auth/logout', type: 'blob', size: 10, sha: 'bad-1' },
+          { path: 'src/../../auth/logout', type: 'blob', size: 10, sha: 'bad-2' },
+          { path: 'src\\..\\auth', type: 'blob', size: 10, sha: 'bad-3' },
+          { path: 'src/safe.ts', type: 'blob', size: 10, sha: 'good' },
+        ],
+      }),
+    )
+    const session = await createTestSession(config, store)
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/repos/acme/proj/search/files?q=src&limit=20&ref=main',
+      headers: searchHeaders(session),
+    })
+    expect(response.statusCode).toBe(200)
+    const body = response.json() as SearchResponse
+    expect(body.items.map((item) => item.title)).toEqual(['safe.ts'])
+    expect(body.items.every((item) => !item.href.includes('..'))).toBe(true)
+    await app.close()
+  })
+
   it('matches nested paths and reports truncation for limited result sets', async () => {
     const { app, config, store } = await buildTestApp(searchRoutes())
     const session = await createTestSession(config, store)

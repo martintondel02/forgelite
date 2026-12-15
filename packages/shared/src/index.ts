@@ -131,3 +131,6 @@ export type ForgeLiteUserProfile = {
   publicRepos: number
   repositories: RepoSummary[]
 }
+export * from './settings.js'
+export * from './webhooks.js'
+export * from './admin.js'

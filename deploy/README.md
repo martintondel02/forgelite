@@ -408,3 +408,5 @@ secret bind mount is refreshed.
 | `.github/workflows/ci.yml` | Install, typecheck, build on Node 24 + config checks |
 | `docs/runbooks/local-dev.md` | Local Forgejo + BFF + Vite development |
 | `docs/runbooks/backup-restore.md` | Backup, restore and RPO/RTO |
+
+**Webhooks:** repository webhooks default to public `http(s)` targets. Set `WEBHOOK_ALLOW_PRIVATE_TARGETS=true` only when Forgejo must deliver to private/loopback/container hosts; the BFF's URL filter is a first line, and Forgejo network/egress policy remains the final control.
