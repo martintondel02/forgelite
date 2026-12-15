@@ -2,12 +2,20 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import type { ForgeLiteUser, InstanceInfo } from '@forgelite/shared';
-import { ApiError, errorMessage, fetchSession, logout } from './api';
+import {
+  ApiError,
+  SESSION_EXPIRED_EVENT,
+  errorMessage,
+  fetchSession,
+  logout,
+} from './api';
 import { useLiveQuery } from './useLiveQuery';
 
 export type LiveSessionStatus = 'loading' | 'error' | 'unauthenticated' | 'authenticated';
@@ -36,6 +44,33 @@ const LiveSessionContext = createContext<LiveSessionValue | null>(null);
 export function LiveSessionProvider({ children }: { children: ReactNode }) {
   const load = useCallback((signal: AbortSignal) => fetchSession({ signal }), []);
   const query = useLiveQuery(load);
+
+  /*
+   * The API client emits `forgelite:session-expired` on a 401 from any API
+   * call except the session probe. Re-boot the session so the app falls back
+   * to the sign-in screen instead of parking on a retry card. The ref guard
+   * bounds this to one automatic re-boot per expired session, so an
+   * inconsistent server can never cause a reload loop.
+   */
+  const sessionExpiryHandled = useRef(false);
+  const handleSessionExpired = useCallback(() => {
+    if (sessionExpiryHandled.current) return;
+    sessionExpiryHandled.current = true;
+    query.reload();
+  }, [query.reload]);
+
+  useEffect(() => {
+    const onSessionExpired = () => handleSessionExpired();
+    window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  }, [handleSessionExpired]);
+
+  /* Re-arm the guard once the re-check has confirmed a signed-out session. */
+  const sessionIsUnauthenticated =
+    query.state.status === 'success' && !query.state.data.authenticated;
+  useEffect(() => {
+    if (sessionIsUnauthenticated) sessionExpiryHandled.current = false;
+  }, [sessionIsUnauthenticated]);
 
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);

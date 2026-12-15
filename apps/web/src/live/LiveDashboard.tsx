@@ -89,7 +89,7 @@ function dashboardSummary(stats: DashboardStats): string {
           stats.activeRuns,
           'workflow run is',
           'workflow runs are',
-        )} in progress.`
+        )} active in your recently updated repositories.`
       : '';
   if (stats.openPulls + stats.openIssues === 0) {
     return `Nothing is open right now across ${stats.repositories} ${repoLabel} you can access.${runNote}`;
@@ -119,10 +119,12 @@ function buildStats(stats: DashboardStats, user: ForgeLiteUser): LiveStat[] {
     },
     {
       id: 'runs',
-      label: 'Active workflow runs',
+      label: 'Active runs in recent repos',
       value: stats.activeRuns,
       detail:
-        stats.activeRuns > 0 ? 'Queued or currently running' : 'No runs queued or running',
+        stats.activeRuns > 0
+          ? 'Recent repositories only; queued or running'
+          : 'No runs queued or running in recent repositories',
       icon: PlayCircle,
       tone: stats.activeRuns > 0 ? 'warning' : 'accent',
     },

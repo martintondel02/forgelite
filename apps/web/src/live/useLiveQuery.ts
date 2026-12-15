@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ApiError } from './api';
 
 export type LiveQueryState<T> =
   | { status: 'loading' }
@@ -40,8 +41,16 @@ export function useLiveQuery<T>(load: (signal: AbortSignal) => Promise<T>): Live
       .catch((error: unknown) => {
         if (!active || controller.signal.aborted) return;
         setRefreshError(error);
+        const isExpiredSession = error instanceof ApiError && error.isUnauthorized;
         setState((current) =>
-          current.status === 'success' ? current : { status: 'error', error },
+          /*
+           * A 401 is not a stale-data situation: drop the snapshot so the view
+           * shows its error state while the session provider re-boots to the
+           * sign-in screen. Other refresh failures keep the last snapshot.
+           */
+          current.status === 'success' && !isExpiredSession
+            ? current
+            : { status: 'error', error },
         );
       })
       .finally(() => {

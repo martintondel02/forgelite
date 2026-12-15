@@ -32,6 +32,19 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const CSRF_HEADER = 'X-CSRF-Token';
 const MUTATING_METHODS = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+/**
+ * Dispatched on `window` when an API call fails with 401. The session provider
+ * listens for it, re-reads `GET /api/session` and falls back to the sign-in
+ * screen. The initial session check is excluded (it already means "signed
+ * out") — see `suppressSessionExpiredEvent`.
+ */
+export const SESSION_EXPIRED_EVENT = 'forgelite:session-expired';
+
+export interface SessionExpiredDetail {
+  code: string;
+  url: string;
+}
+
 export interface ApiErrorInit {
   status: number;
   code: string;
@@ -146,12 +159,32 @@ function isCsrfFailure(error: ApiError): boolean {
   return error.isForbidden && /csrf/i.test(error.code);
 }
 
+/**
+ * Tells the session provider that the server no longer accepts the cookie.
+ * Best-effort: a missing `window` (tests, non-browser tooling) or an exotic
+ * environment must never mask the thrown `ApiError`.
+ */
+function notifySessionExpired(error: ApiError): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent<SessionExpiredDetail>(SESSION_EXPIRED_EVENT, {
+        detail: { code: error.code, url: error.url },
+      }),
+    );
+  } catch {
+    /* The 401 is still thrown to the caller. */
+  }
+}
+
 interface RequestOptions {
   method?: HttpMethod;
   body?: unknown;
   signal?: AbortSignal;
   /** Internal: a CSRF retry may only happen once. */
   retryOnCsrfFailure?: boolean;
+  /** Internal: `GET /api/session` must not emit the expiry event on 401. */
+  suppressSessionExpiredEvent?: boolean;
 }
 
 async function fetchWithTimeout(
@@ -229,6 +262,16 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
   const error = await toApiError(response, url);
 
   /*
+   * A 401 on any API call other than the session probe means the browser's
+   * cookie is no longer valid. Notify the session provider exactly once per
+   * real expiry so it can re-boot into the sign-in screen instead of leaving
+   * the user on a retry card.
+   */
+  if (error.isUnauthorized && options.suppressSessionExpiredEvent !== true) {
+    notifySessionExpired(error);
+  }
+
+  /*
    * Sessions can be rotated (e.g. a cookie refreshed in another tab), which
    * invalidates the in-memory CSRF token. Re-read the session once and retry
    * the mutation — but never loop.
@@ -267,6 +310,7 @@ export async function fetchSession(
     const session = await request<SessionResponse>(API_ROUTES.session, {
       signal: options.signal,
       retryOnCsrfFailure: false,
+      suppressSessionExpiredEvent: true,
     });
     setCsrfToken(session.csrfToken);
     return session;
@@ -284,25 +328,47 @@ export function fetchDashboard(signal?: AbortSignal): Promise<DashboardResponse>
 }
 
 /**
+ * Sign-out attempts in priority order. The canonical route is
+ * `POST /auth/logout`; the alias and the redirect variant keep older/overlay
+ * BFF builds working. Only 404/405 advance to the next attempt — any other
+ * failure is surfaced so the UI can offer a retry.
+ */
+export const LOGOUT_ATTEMPTS: ReadonlyArray<{ url: string; method: 'POST' | 'GET' }> = [
+  { url: API_ROUTES.logout, method: 'POST' },
+  { url: API_ROUTES.logoutFallback, method: 'POST' },
+  { url: API_ROUTES.logout, method: 'GET' },
+];
+
+/**
  * Destroys the server-side session. Never touches browser storage.
- * Canonical route is `POST /auth/logout` (204); the GET fallback only exists so
- * an older BFF that only exposes the redirect variant still signs the user out.
+ * Resolves when the server accepted a sign-out (204) or the session was
+ * already gone (401).
  */
 export async function logout(): Promise<void> {
-  try {
-    await request<unknown>(API_ROUTES.logout, { method: 'POST' });
-  } catch (error) {
-    if (error instanceof ApiError && error.isUnauthorized) {
-      /* The session is already gone — signing out is effectively done. */
+  for (const [index, attempt] of LOGOUT_ATTEMPTS.entries()) {
+    try {
+      await request<unknown>(attempt.url, { method: attempt.method });
       setCsrfToken(null);
       return;
+    } catch (error) {
+      if (error instanceof ApiError && error.isUnauthorized) {
+        /* The session is already gone — signing out is effectively done. */
+        setCsrfToken(null);
+        return;
+      }
+      const isLastAttempt = index === LOGOUT_ATTEMPTS.length - 1;
+      const canFallBack =
+        error instanceof ApiError && (error.status === 404 || error.status === 405);
+      if (isLastAttempt || !canFallBack) throw error;
     }
-    if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 405)) {
-      throw error;
-    }
-    await request<unknown>(API_ROUTES.logout, { method: 'GET' });
   }
-  setCsrfToken(null);
+  /* Unreachable: the final attempt either returns or throws above. */
+  throw new ApiError({
+    status: 0,
+    code: 'logout_failed',
+    message: 'Sign-out failed. Reload the page and try again.',
+    url: API_ROUTES.logout,
+  });
 }
 
 /** Human-readable copy for any normalised or unexpected failure. */

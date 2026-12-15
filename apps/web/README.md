@@ -7,6 +7,7 @@ code-split into its own chunk.
 ```bash
 npm run dev       -w @forgelite/web   # Vite on http://127.0.0.1:5173
 npm run typecheck -w @forgelite/web
+npm run test      -w @forgelite/web   # Node 24 `node --test` (no extra deps)
 npm run build     -w @forgelite/web   # → apps/web/dist
 npm run preview   -w @forgelite/web
 ```
@@ -58,6 +59,18 @@ origin.
 mutations. A `403 csrf_invalid` triggers one session refresh and a single
 retry. Every failure is normalised to `ApiError` (`status`, `code`, `message`,
 `fieldErrors`, `upstreamStatus`).
+
+### Expired sessions
+
+A `401` from any API call other than the `GET /api/session` probe dispatches a
+`forgelite:session-expired` event on `window`. `LiveSessionProvider` listens,
+re-reads the session once and renders the sign-in screen; the dashboard drops
+its stale snapshot and shows its error state instead of a refresh banner. A
+ref guard allows only one automatic re-check per expiry, so a server that
+keeps returning 401 cannot cause a reload loop. Re-arming happens only after
+the session re-check confirms the user is signed out (a new sign-in is a full
+page load). The sign-out flow also walks `POST /auth/logout` →
+`POST /api/auth/logout` → `GET /auth/logout` on 404/405 only.
 
 ### Live screens and states
 
