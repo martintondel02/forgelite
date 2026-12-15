@@ -291,6 +291,17 @@ export class ForgejoClient {
     return this.sendJson<T>('PUT', path, body, query)
   }
 
+  /**
+   * DELETE without a JSON body (Forgejo review-comment deletion returns 204).
+   * Headers stay allowlist-only; no browser credentials or tokens are sent.
+   */
+  async delete<T>(path: string, query?: Record<string, ForgejoQueryValue>): Promise<T> {
+    const url = this.buildUrl(path, query)
+    const headers = this.buildHeaders()
+    const response = await this.execute(path, url, { method: 'DELETE', headers })
+    return this.readJson<T>(response)
+  }
+
   private async execute(path: string, url: string, init: RequestInit): Promise<Response> {
     let response: Response
     try {

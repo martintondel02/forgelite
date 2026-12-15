@@ -162,3 +162,26 @@ export function readThreadId(params: unknown): string {
   }
   return value
 }
+
+/** Read and validate the `:commentId` route param for review comments. */
+export function readCommentId(params: unknown): number {
+  const value = readParam(params, 'commentId')
+  if (value === undefined || !/^\d{1,15}$/.test(value)) {
+    throw new ApiError(400, 'invalid_comment_id', 'The review comment id is not valid.')
+  }
+  const number = Number(value)
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new ApiError(400, 'invalid_comment_id', 'The review comment id is not valid.')
+  }
+  return number
+}
+
+const USER_LOGIN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+
+/** Validate a public Forgejo user/org login used in `/api/users/:login`. */
+export function assertUserLogin(value: unknown): string {
+  if (typeof value !== 'string' || !USER_LOGIN_PATTERN.test(value)) {
+    throw new ApiError(400, 'invalid_login', 'The user login is not valid.')
+  }
+  return value
+}

@@ -711,3 +711,292 @@ describe('thread resolution store', () => {
     ).toThrow(/simple SQL identifier/)
   })
 })
+
+// ── Inline comment edit/delete (phase 3 backend B) ─────────────────────────
+
+interface CommentMutationOptions {
+  deleteStatus?: number
+  postStatus?: number
+  denyPermission?: boolean
+}
+
+function commentMutationRoutes(options: CommentMutationOptions = {}): FakeRoute[] {
+  const routes = detailRoutes()
+  if (options.denyPermission) {
+    for (const route of routes) {
+      if (route.path === '/api/v1/repos/acme/proj/collaborators/alice/permission') {
+        route.respond = () => jsonResponse({ message: 'not found' }, { status: 404 })
+      }
+    }
+  }
+  routes.push(
+    {
+      method: 'DELETE',
+      path: (url) =>
+        url.pathname.startsWith('/api/v1/repos/acme/proj/pulls/7/reviews/') &&
+        url.pathname.includes('/comments/'),
+      respond: () => new Response(null, { status: options.deleteStatus ?? 204 }),
+    },
+    {
+      method: 'POST',
+      path: '/api/v1/repos/acme/proj/pulls/7/reviews',
+      respond: () => jsonResponse({ id: 602, state: 'COMMENT' }, { status: options.postStatus ?? 200 }),
+    },
+  )
+  return routes
+}
+
+function newSideThread(detail: PullRequestDetail) {
+  return detail.threads.find(
+    (thread) => thread.side === 'new' && thread.path === 'src/a.ts',
+  )!
+}
+
+function deleteHeaders(session: {
+  cookieName: string
+  cookieValue: string
+  csrfToken: string
+}) {
+  // A bodyless DELETE must not claim `content-type: application/json`, or
+  // Fastify rejects the empty JSON body before the route runs.
+  return {
+    cookie: sessionCookieHeader(session),
+    'x-csrf-token': session.csrfToken,
+  }
+}
+
+describe('inline review comment delete', () => {
+  it('deletes a comment authored by the session user and keeps thread ids stable', async () => {
+    const { app, config, store, fake } = await buildTestApp(commentMutationRoutes())
+    const session = await createTestSession(config, store)
+    const cookie = sessionCookieHeader(session)
+    const detail = await getDetail(app, cookie)
+    const thread = newSideThread(detail)
+
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `/api/repos/acme/proj/pulls/7/threads/${thread.id}/comments/9002`,
+      headers: deleteHeaders(session),
+    })
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toEqual({ threadId: thread.id, commentId: 9002, deleted: true })
+
+    const deleteCall = fake.calls.find((call) => call.method === 'DELETE')
+    expect(deleteCall?.url.pathname).toBe(
+      '/api/v1/repos/acme/proj/pulls/7/reviews/501/comments/9002',
+    )
+    expect(deleteCall?.headers['x-webauth-user']).toBe('alice')
+    expect(deleteCall?.headers.authorization).toBeUndefined()
+    expect(deleteCall?.headers.cookie).toBeUndefined()
+
+    // Hydration and opaque thread ids stay stable across re-fetches.
+    const again = await getDetail(app, cookie)
+    expect(again.threads.map((candidate) => candidate.id)).toEqual(
+      detail.threads.map((candidate) => candidate.id),
+    )
+    await app.close()
+  })
+
+  it('lets a repository push collaborator delete another author’s comment', async () => {
+    const { app, config, store, fake } = await buildTestApp(commentMutationRoutes())
+    const session = await createTestSession(config, store)
+    const detail = await getDetail(app, sessionCookieHeader(session))
+    const thread = newSideThread(detail)
+
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `/api/repos/acme/proj/pulls/7/threads/${thread.id}/comments/9001`,
+      headers: deleteHeaders(session),
+    })
+    expect(response.statusCode).toBe(200)
+    const deleteCall = fake.calls.find((call) => call.method === 'DELETE')
+    expect(deleteCall?.url.pathname).toBe(
+      '/api/v1/repos/acme/proj/pulls/7/reviews/501/comments/9001',
+    )
+    await app.close()
+  })
+
+  it('rejects non-authors without repository write access', async () => {
+    const { app, config, store, fake } = await buildTestApp(
+      commentMutationRoutes({ denyPermission: true }),
+    )
+    const session = await createTestSession(config, store)
+    const detail = await getDetail(app, sessionCookieHeader(session))
+    const thread = newSideThread(detail)
+
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `/api/repos/acme/proj/pulls/7/threads/${thread.id}/comments/9001`,
+      headers: deleteHeaders(session),
+    })
+    expect(response.statusCode).toBe(403)
+    expect(response.json()).toMatchObject({
+      error: {
+        code: 'forbidden',
+        message: 'You do not have permission to edit or delete this review comment.',
+      },
+    })
+    expect(fake.calls.some((call) => call.method === 'DELETE')).toBe(false)
+    await app.close()
+  })
+
+  it('rejects a comment that is not in the requested thread', async () => {
+    const { app, config, store } = await buildTestApp(commentMutationRoutes())
+    const session = await createTestSession(config, store)
+    const detail = await getDetail(app, sessionCookieHeader(session))
+    const oldSideThread = detail.threads.find((thread) => thread.side === 'old')!
+
+    const response = await app.inject({
+      method: 'DELETE',
+      url: `/api/repos/acme/proj/pulls/7/threads/${oldSideThread.id}/comments/9001`,
+      headers: deleteHeaders(session),
+    })
+    expect(response.statusCode).toBe(404)
+    expect(response.json()).toMatchObject({ error: { code: 'comment_not_found' } })
+    await app.close()
+  })
+
+  it('maps upstream 404/403 and enforces auth + CSRF', async () => {
+    for (const [status, expectedCode] of [
+      [404, 'not_found'],
+      [403, 'forbidden'],
+    ] as const) {
+      const { app, config, store } = await buildTestApp(
+        commentMutationRoutes({ deleteStatus: status }),
+      )
+      const session = await createTestSession(config, store)
+      const detail = await getDetail(app, sessionCookieHeader(session))
+      const thread = newSideThread(detail)
+      const response = await app.inject({
+        method: 'DELETE',
+        url: `/api/repos/acme/proj/pulls/7/threads/${thread.id}/comments/9002`,
+        headers: deleteHeaders(session),
+      })
+      expect(response.statusCode).toBe(status)
+      expect(response.json()).toMatchObject({
+        error: { code: expectedCode, upstreamStatus: status },
+      })
+      await app.close()
+    }
+
+    const { app, config, store } = await buildTestApp(commentMutationRoutes())
+    const session = await createTestSession(config, store)
+    const detail = await getDetail(app, sessionCookieHeader(session))
+    const thread = newSideThread(detail)
+
+    const unauthenticated = await app.inject({
+      method: 'DELETE',
+      url: `/api/repos/acme/proj/pulls/7/threads/${thread.id}/comments/9002`,
+    })
+    expect(unauthenticated.statusCode).toBe(401)
+
+    const noCsrf = await app.inject({
+      method: 'DELETE',
+      url: `/api/repos/acme/proj/pulls/7/threads/${thread.id}/comments/9002`,
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(noCsrf.statusCode).toBe(403)
+    expect(noCsrf.json()).toMatchObject({ error: { code: 'csrf_invalid' } })
+    await app.close()
+  })
+})
+
+describe('inline review comment edit', () => {
+  it('recreates an edited comment at the same anchor through delete + COMMENT review', async () => {
+    const { app, config, store, fake } = await buildTestApp(commentMutationRoutes())
+    const session = await createTestSession(config, store)
+    const cookie = sessionCookieHeader(session)
+    const detail = await getDetail(app, cookie)
+    const thread = newSideThread(detail)
+
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/repos/acme/proj/pulls/7/threads/${thread.id}/comments/9002`,
+      headers: sessionHeaders(session),
+      payload: { body: 'Edited: fixed the wording' },
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect((response.json() as PullRequestDetail).threads).toHaveLength(4)
+
+    const mutateCalls = fake.calls.filter((call) => call.method === 'DELETE' || call.method === 'POST')
+    expect(mutateCalls).toHaveLength(2)
+    const deleteCall = mutateCalls.find((call) => call.method === 'DELETE')
+    expect(deleteCall?.url.pathname).toBe(
+      '/api/v1/repos/acme/proj/pulls/7/reviews/501/comments/9002',
+    )
+    const postCall = mutateCalls.find((call) => call.method === 'POST')
+    expect(postCall?.headers['x-webauth-user']).toBe('alice')
+    expect(JSON.parse(postCall?.body ?? '{}')).toEqual({
+      event: 'COMMENT',
+      body: 'Edited: fixed the wording',
+      comments: [
+        {
+          path: 'src/a.ts',
+          body: 'Edited: fixed the wording',
+          new_position: 10,
+        },
+      ],
+    })
+
+    for (const call of fake.calls) {
+      expect(call.headers['x-webauth-user']).toBe('alice')
+      expect(call.headers.authorization).toBeUndefined()
+      expect(call.headers.cookie).toBeUndefined()
+    }
+    await app.close()
+  })
+
+  it('validates the body, ownership, thread and upstream errors', async () => {
+    const { app, config, store, fake } = await buildTestApp(
+      commentMutationRoutes({ denyPermission: true }),
+    )
+    const session = await createTestSession(config, store)
+    const cookie = sessionCookieHeader(session)
+    const detail = await getDetail(app, cookie)
+    const thread = newSideThread(detail)
+    const baseUrl = `/api/repos/acme/proj/pulls/7/threads/${thread.id}/comments`
+
+    const emptyBody = await app.inject({
+      method: 'PATCH',
+      url: `${baseUrl}/9002`,
+      headers: sessionHeaders(session),
+      payload: { body: '   ' },
+    })
+    expect(emptyBody.statusCode).toBe(400)
+    expect(emptyBody.json()).toMatchObject({ error: { code: 'validation_failed' } })
+
+    const tooLong = await app.inject({
+      method: 'PATCH',
+      url: `${baseUrl}/9002`,
+      headers: sessionHeaders(session),
+      payload: { body: 'x'.repeat(20_001) },
+    })
+    expect(tooLong.statusCode).toBe(400)
+
+    const nonAuthor = await app.inject({
+      method: 'PATCH',
+      url: `${baseUrl}/9001`,
+      headers: sessionHeaders(session),
+      payload: { body: 'hijacked' },
+    })
+    expect(nonAuthor.statusCode).toBe(403)
+    expect(fake.calls.some((call) => call.method === 'DELETE' || call.method === 'POST')).toBe(false)
+
+    await app.close()
+
+    const failing = await buildTestApp(commentMutationRoutes({ deleteStatus: 404 }))
+    const failingSession = await createTestSession(failing.config, failing.store)
+    const failingDetail = await getDetail(failing.app, sessionCookieHeader(failingSession))
+    const failingThread = newSideThread(failingDetail)
+    const upstream404 = await failing.app.inject({
+      method: 'PATCH',
+      url: `/api/repos/acme/proj/pulls/7/threads/${failingThread.id}/comments/9002`,
+      headers: sessionHeaders(failingSession),
+      payload: { body: 'ok' },
+    })
+    expect(upstream404.statusCode).toBe(404)
+    expect(upstream404.json()).toMatchObject({ error: { code: 'not_found', upstreamStatus: 404 } })
+    await failing.app.close()
+  })
+})

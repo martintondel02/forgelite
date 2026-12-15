@@ -3,7 +3,9 @@ import { z } from 'zod'
 import type {
   IssueComment,
   IssueDetail,
+  IssueLabelOption,
   IssueListResponse,
+  IssueMilestoneOption,
   IssueSummary,
 } from '@forgelite/shared'
 import type { Services } from '../context.js'
@@ -20,13 +22,17 @@ import {
 import { ForgejoHttpError, type ForgejoClient, type ForgejoQueryValue } from '../forgejo/client.js'
 import {
   asIssueArray,
+  asUnknownArray,
   isPullRequestIssue,
   toIssueComment,
   toIssueDetail,
+  toIssueLabelOption,
+  toIssueMilestoneOption,
   toIssueSummary,
   type ForgejoIssue,
+  type ForgejoIssueMilestone,
 } from '../forgejo/issue-mappers.js'
-import type { ForgejoIssueComment } from '../forgejo/types.js'
+import type { ForgejoIssueComment, ForgejoLabel } from '../forgejo/types.js'
 
 /**
  * Issue routes (phase 3).
@@ -41,6 +47,12 @@ import type { ForgejoIssueComment } from '../forgejo/types.js'
  * seconds to absorb tab switching. Issue-list responses may include pull
  * requests (Forgejo's endpoint is shared); those are filtered out so the shared
  * `IssueSummary` contract stays truthful.
+ *
+ * Metadata editing (`PATCH .../issues/:number/metadata`) exposes the repository
+ * label/milestone catalogues through bounded, paginated reads. Label names in
+ * the request are resolved case-insensitively against that catalogue before any
+ * write, so an unknown label is a 400 instead of a silent no-op; numeric ids
+ * pass straight through. Omitted fields are never touched.
  */
 
 const DEFAULT_LIST_LIMIT = 30
@@ -57,6 +69,23 @@ const MAX_LABELS_FILTER_LENGTH = 500
 const MAX_LABEL_NAME_LENGTH = 100
 
 const LIST_STATES = new Set(['open', 'closed', 'all'])
+
+// ── Metadata catalogue bounds ───────────────────────────────────────────────
+/** Forgejo's default response cap is 50 items per page. */
+const CATALOGUE_PAGE_SIZE = 50
+/** Hard bound on catalogue pages scanned; labels/milestones never fan out further. */
+const MAX_CATALOGUE_PAGES = 4
+/** Default/maximum number of labels returned by `GET .../labels`. */
+const MAX_LABEL_OPTIONS = 100
+/** Name resolution scans the same bounded catalogue (larger than the list cap). */
+const RESOLVE_LABEL_CATALOGUE_LIMIT = MAX_CATALOGUE_PAGES * CATALOGUE_PAGE_SIZE
+/** Hard cap for the milestone catalogue. */
+const MAX_MILESTONE_OPTIONS = 100
+const MAX_LABELS_PER_UPDATE = 50
+const MAX_ASSIGNEES_PER_UPDATE = 20
+const MAX_ASSIGNEE_LOGIN_LENGTH = 100
+const ASSIGNEE_LOGIN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+const MILESTONE_STATES = new Set(['open', 'closed', 'all'])
 
 const createIssueSchema = z.object({
   title: z
@@ -82,9 +111,50 @@ const editStateSchema = z.object({
   state: z.enum(['open', 'closed']),
 })
 
+/**
+ * Partial issue-metadata update. Every field is optional and an omitted field
+ * is left untouched (`labels: []`/`assignees: []` clear, `milestone: null`
+ * clears the milestone). Label entries may be names or numeric ids; names are
+ * resolved against the repository label catalogue. Arrays are bounded and
+ * deduplicated before any upstream write.
+ */
+const patchMetadataSchema = z
+  .object({
+    labels: z
+      .array(z.union([z.string(), z.number()]))
+      .max(MAX_LABELS_PER_UPDATE, `An issue can have at most ${MAX_LABELS_PER_UPDATE} labels.`)
+      .optional(),
+    assignees: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1, 'An assignee login is required.')
+          .max(MAX_ASSIGNEE_LOGIN_LENGTH)
+          .regex(ASSIGNEE_LOGIN_PATTERN, 'The assignee login is not valid.'),
+      )
+      .max(MAX_ASSIGNEES_PER_UPDATE, `At most ${MAX_ASSIGNEES_PER_UPDATE} assignees are allowed.`)
+      .optional(),
+    milestone: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (
+      value.labels === undefined &&
+      value.assignees === undefined &&
+      value.milestone === undefined
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [],
+        message: 'At least one of "labels", "assignees" or "milestone" must be provided.',
+      })
+    }
+  })
+
 type CreateIssueBody = z.infer<typeof createIssueSchema>
 type CreateCommentBody = z.infer<typeof createCommentSchema>
 type EditStateBody = z.infer<typeof editStateSchema>
+type PatchMetadataBody = z.infer<typeof patchMetadataSchema>
 
 interface IssueCounts {
   open: number
@@ -93,6 +163,40 @@ interface IssueCounts {
 
 export function registerIssueRoutes(app: FastifyInstance, services: Services): void {
   const countsCache = new TimedCache<IssueCounts>(COUNTS_CACHE_TTL_MS, COUNTS_CACHE_MAX_REPOS)
+
+  // ── GET /api/repos/:owner/:repo/labels ─────────────────────────────────────
+  app.get('/api/repos/:owner/:repo/labels', async (request) => {
+    const session = requireSession(request)
+    const client = services.forgejo({ login: session.record.login })
+    const { owner, repo } = readRepoParams(request.params)
+    const limit = readPositiveIntQuery(request.query, 'limit', {
+      fallback: MAX_LABEL_OPTIONS,
+      max: MAX_LABEL_OPTIONS,
+    })
+
+    const body: IssueLabelOption[] = await loadLabelCatalogue(
+      client,
+      repoApiPath(owner, repo),
+      limit,
+    )
+    return body
+  })
+
+  // ── GET /api/repos/:owner/:repo/milestones ─────────────────────────────────
+  app.get('/api/repos/:owner/:repo/milestones', async (request) => {
+    const session = requireSession(request)
+    const client = services.forgejo({ login: session.record.login })
+    const { owner, repo } = readRepoParams(request.params)
+    const state = readMilestoneState(request.query)
+
+    const body: IssueMilestoneOption[] = await loadMilestoneCatalogue(
+      client,
+      repoApiPath(owner, repo),
+      state,
+      MAX_MILESTONE_OPTIONS,
+    )
+    return body
+  })
 
   // ── GET /api/repos/:owner/:repo/issues ─────────────────────────────────────
   app.get('/api/repos/:owner/:repo/issues', async (request) => {
@@ -234,6 +338,57 @@ export function registerIssueRoutes(app: FastifyInstance, services: Services): v
     // the state reason without a second round trip.
     return loadIssueDetail(client, owner, repo, number)
   })
+
+  // ── PATCH /api/repos/:owner/:repo/issues/:number/metadata ──────────────────
+  /**
+   * Partial metadata update: labels, assignees and milestone are independent
+   * and an omitted field is never touched. Labels are resolved from names to
+   * ids against the bounded repository label catalogue and replaced through
+   * Forgejo's dedicated labels endpoint; assignees/milestone go through the
+   * issue edit endpoint. If both halves are requested both calls run (labels
+   * first) and the refreshed detail is returned once.
+   */
+  app.patch('/api/repos/:owner/:repo/issues/:number/metadata', async (request) => {
+    const session = requireSession(request)
+    const client = services.forgejo({ login: session.record.login })
+    const { owner, repo } = readRepoParams(request.params)
+    const number = readIssueNumber(request.params)
+    const body = parseJsonBody<PatchMetadataBody>(request, patchMetadataSchema)
+    const base = repoApiPath(owner, repo)
+
+    // Pure body validation and normalization happen before any network call;
+    // a request rejected here never mutates the issue.
+    const editPayload: Record<string, unknown> = {}
+    if (body.assignees !== undefined) editPayload.assignees = dedupeAssignees(body.assignees)
+    if (body.milestone !== undefined) {
+      // Forgejo clears a milestone when the id is 0 (the API field is not
+      // nullable); the ForgeLite contract uses `null` for "clear".
+      editPayload.milestone = body.milestone === null ? 0 : body.milestone
+    }
+
+    // Label names require the catalogue; unknown names are rejected before the
+    // labels write. Numeric ids are passed through (validated as positive ints).
+    const labelIds =
+      body.labels !== undefined ? await resolveLabelIds(client, base, body.labels) : undefined
+
+    if (labelIds !== undefined) {
+      try {
+        await client.put<unknown>(`${base}/issues/${number}/labels`, { labels: labelIds })
+      } catch (error) {
+        throw mapIssueWriteError(error, 'The issue labels could not be updated.')
+      }
+    }
+
+    if (Object.keys(editPayload).length > 0) {
+      try {
+        await client.patch<unknown>(`${base}/issues/${number}`, editPayload)
+      } catch (error) {
+        throw mapIssueWriteError(error, 'The issue metadata could not be updated.')
+      }
+    }
+
+    return loadIssueDetail(client, owner, repo, number)
+  })
 }
 
 // ── Detail assembly ────────────────────────────────────────────────────────
@@ -301,6 +456,177 @@ async function loadIssueCounts(
   return counts
 }
 
+// ── Metadata catalogues & label resolution ─────────────────────────────────
+
+/**
+ * Bounded catalogue scan. Forgejo caps a response at 50 items, so a catalogue
+ * larger than that needs pagination; the scan stops at `maxItems` and at
+ * `MAX_CATALOGUE_PAGES` so a huge label/milestone set can never fan out
+ * unboundedly (spec 5.11).
+ */
+async function loadBoundedCatalogue<T>(
+  client: ForgejoClient,
+  path: string,
+  query: Record<string, ForgejoQueryValue>,
+  maxItems: number,
+  map: (raw: unknown) => T | null,
+): Promise<T[]> {
+  const pageSize = Math.max(1, Math.min(CATALOGUE_PAGE_SIZE, maxItems))
+  const maxPages = Math.min(MAX_CATALOGUE_PAGES, Math.ceil(maxItems / pageSize))
+  const items: T[] = []
+  let fetched = 0
+  let total: number | null = null
+
+  for (let page = 1; page <= maxPages && items.length < maxItems; page += 1) {
+    const response = await client.getWithMeta<unknown>(path, { ...query, page, limit: pageSize })
+    const batch = asUnknownArray(response.data)
+    if (batch.length === 0) break
+
+    for (const raw of batch) {
+      if (items.length >= maxItems) break
+      const mapped = map(raw)
+      if (mapped !== null) items.push(mapped)
+    }
+
+    fetched += batch.length
+    // The page-size stop condition holds even when Forgejo caps the requested
+    // `limit`; the total header avoids a needless extra request when present.
+    if (batch.length < pageSize) break
+    if (total === null) total = response.totalCount
+    if (total !== null && fetched >= total) break
+  }
+  return items
+}
+
+async function loadLabelCatalogue(
+  client: ForgejoClient,
+  base: string,
+  maxItems: number,
+): Promise<IssueLabelOption[]> {
+  return loadBoundedCatalogue<IssueLabelOption>(client, `${base}/labels`, {}, maxItems, (raw) =>
+    typeof raw === 'object' && raw !== null ? toIssueLabelOption(raw as ForgejoLabel) : null,
+  )
+}
+
+async function loadMilestoneCatalogue(
+  client: ForgejoClient,
+  base: string,
+  state: 'open' | 'closed' | 'all',
+  maxItems: number,
+): Promise<IssueMilestoneOption[]> {
+  const query: Record<string, ForgejoQueryValue> = {}
+  // Forgejo's default is unfiltered ("all"); forward explicit states only.
+  if (state !== 'all') query.state = state
+  return loadBoundedCatalogue<IssueMilestoneOption>(
+    client,
+    `${base}/milestones`,
+    query,
+    maxItems,
+    (raw) =>
+      typeof raw === 'object' && raw !== null
+        ? toIssueMilestoneOption(raw as ForgejoIssueMilestone)
+        : null,
+  )
+}
+
+/**
+ * Resolve the requested labels to Forgejo label ids.
+ *
+ * - numeric entries are validated as positive integers and de-duplicated;
+ * - string entries are looked up case-insensitively in the bounded repository
+ *   catalogue, so unknown names are rejected before the issue is touched;
+ * - duplicates (by id or case-insensitive name) collapse to a single id.
+ *
+ * The catalogue read is only performed when a name is present, so a purely
+ * numeric update costs a single upstream write.
+ */
+async function resolveLabelIds(
+  client: ForgejoClient,
+  base: string,
+  labels: ReadonlyArray<string | number>,
+): Promise<number[]> {
+  const ids: number[] = []
+  const seenIds = new Set<number>()
+  const names: string[] = []
+
+  for (const entry of labels) {
+    if (typeof entry === 'number') {
+      if (!Number.isSafeInteger(entry) || entry <= 0) {
+        throw invalidLabelsError('Label ids must be positive whole numbers.')
+      }
+      if (!seenIds.has(entry)) {
+        seenIds.add(entry)
+        ids.push(entry)
+      }
+      continue
+    }
+
+    const name = entry.trim()
+    if (name.length === 0) {
+      throw invalidLabelsError('Label names must not be empty.')
+    }
+    if (name.length > MAX_LABEL_NAME_LENGTH) {
+      throw invalidLabelsError(`Label names must be at most ${MAX_LABEL_NAME_LENGTH} characters.`)
+    }
+    names.push(name)
+  }
+
+  if (names.length === 0) return ids
+
+  const catalogue = await loadLabelCatalogue(client, base, RESOLVE_LABEL_CATALOGUE_LIMIT)
+  const idByName = new Map<string, number>()
+  for (const label of catalogue) {
+    const key = label.name.toLowerCase()
+    if (!idByName.has(key)) idByName.set(key, label.id)
+  }
+
+  const unknown: string[] = []
+  const seenNames = new Set<string>()
+  for (const name of names) {
+    const key = name.toLowerCase()
+    if (seenNames.has(key)) continue
+    seenNames.add(key)
+    const id = idByName.get(key)
+    if (id === undefined) {
+      unknown.push(name)
+      continue
+    }
+    if (!seenIds.has(id)) {
+      seenIds.add(id)
+      ids.push(id)
+    }
+  }
+
+  if (unknown.length > 0) {
+    const shown = unknown
+      .slice(0, 5)
+      .map((name) => `"${name}"`)
+      .join(', ')
+    const suffix = unknown.length > 5 ? ` and ${unknown.length - 5} more` : ''
+    throw invalidLabelsError(
+      `Unknown label${unknown.length === 1 ? '' : 's'} in this repository: ${shown}${suffix}.`,
+    )
+  }
+  return ids
+}
+
+/** Trim/dedupe assignee logins case-insensitively (the schema checked format/bounds). */
+function dedupeAssignees(assignees: readonly string[]): string[] {
+  const logins: string[] = []
+  const seen = new Set<string>()
+  for (const login of assignees) {
+    const key = login.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    logins.push(login)
+  }
+  return logins
+}
+
+function invalidLabelsError(message: string): ApiError {
+  return new ApiError(400, 'invalid_labels', message, { labels: message })
+}
+
 // ── Input helpers ───────────────────────────────────────────────────────────
 
 function readListState(query: unknown): 'open' | 'closed' | 'all' {
@@ -328,6 +654,21 @@ function readIssueNumber(params: unknown): number {
     throw new ApiError(400, 'invalid_issue_number', 'The issue number is not valid.')
   }
   return number
+}
+
+function readMilestoneState(query: unknown): 'open' | 'closed' | 'all' {
+  const raw = readQueryString(query, 'state')
+  if (raw === undefined || raw.trim().length === 0) return 'open'
+  const state = raw.trim().toLowerCase()
+  if (!MILESTONE_STATES.has(state)) {
+    throw new ApiError(
+      400,
+      'invalid_state',
+      'The "state" query parameter must be one of: open, closed, all.',
+      { state: 'Expected one of: open, closed, all.' },
+    )
+  }
+  return state as 'open' | 'closed' | 'all'
 }
 
 /** Free-text issue filter (`q`); empty is treated as absent, never as error. */

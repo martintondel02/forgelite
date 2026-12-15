@@ -93,6 +93,8 @@ All routes are same-origin; errors use
 | POST | `/api/repos/:owner/:repo/pulls/:number/comments` | session + CSRF | `CreatePullCommentRequest` → `PullCommentResponse` |
 | POST | `/api/repos/:owner/:repo/pulls/:number/threads/:threadId/resolve` | session + CSRF | `ResolvePullThreadRequest` → `ResolvePullThreadResponse` |
 | POST | `/api/repos/:owner/:repo/pulls/:number/threads/:threadId/replies` | session + CSRF | `PullThreadReplyRequest` → updated `PullRequestDetail` |
+| PATCH | `/api/repos/:owner/:repo/pulls/:number/threads/:threadId/comments/:commentId` | session + CSRF | `EditPullThreadCommentRequest` → updated `PullRequestDetail` |
+| DELETE | `/api/repos/:owner/:repo/pulls/:number/threads/:threadId/comments/:commentId` | session + CSRF | `DeletePullThreadCommentResponse` |
 | PATCH | `/api/repos/:owner/:repo/pulls/:number` | session + CSRF | `{ state: "open"\|"closed" }` → updated `PullRequestDetail` |
 | GET | `/api/repos/:owner/:repo/issues?state=&page=&limit=&q=&labels=` | session | `IssueListResponse` — issue summaries plus open/closed counts |
 | GET | `/api/repos/:owner/:repo/issues/:number` | session | `IssueDetail` — issue plus comment timeline |
@@ -106,7 +108,9 @@ All routes are same-origin; errors use
 | GET | `/api/repos/:owner/:repo/actions/runs` | session | `WorkflowRunListResponse` — runs, total, status filters |
 | GET | `/api/repos/:owner/:repo/actions/runs/:runId` | session | `WorkflowRunDetail` — run, jobs and steps |
 | GET | `/api/repos/:owner/:repo/actions/runs/:runId/jobs/:jobId/logs` | session | `WorkflowLogResponse` — normalized/truncated job or step log text |
+| GET | `/api/repos/:owner/:repo/search/files?q=&limit=&ref=` | session | `SearchResponse` — bounded repository path search (`kind: "file"`) |
 | GET | `/api/repos/:owner/:repo/overview` | session | `RepoOverviewResponse` — repo, branches, tags, latest commit |
+| GET | `/api/users/:login` | session | `ForgeLiteUserProfile` — public profile + public repositories |
 | GET | `/api/repos/:owner/:repo/tree?ref=&path=` | session | `TreeResponse` |
 | GET | `/api/repos/:owner/:repo/file?ref=&path=` | session | `FileResponse` (content capped at 512 KiB, binary/truncated flags) |
 | GET | `/api/repos/:owner/:repo/raw?ref=&path=` | session | raw bytes **download** (4 MiB cap): always `attachment`, `nosniff`, sandbox CSP, `private` cache; non-inert MIME coerced to `application/octet-stream` |
@@ -200,6 +204,63 @@ is always present (empty array when a PR has no inline comments).
   path/side/line (using the reply body as the review body too). The refreshed
   detail is returned, so the reply appears in the same thread. Forgejo
   validation refusals surface as `validation_failed` with the upstream message.
+
+### Inline review comment edit/delete (phase 3 backend B)
+
+Forgejo 17 has a review-comment DELETE API but **no edit API**, so the BFF
+implements the two operations differently:
+
+- **DELETE** `…/threads/{threadId}/comments/{commentId}` verifies the comment is
+  present in the hydrated detail for that exact thread, checks ownership
+  (comment author, site admin, or repository push/admin collaborator), then
+  calls Forgejo `DELETE /pulls/{n}/reviews/{reviewId}/comments/{commentId}` and
+  returns `{threadId, commentId, deleted: true}`. Thread ids and hydration stay
+  stable.
+- **PATCH** `…/threads/{threadId}/comments/{commentId}` with
+  `EditPullThreadCommentRequest` verifies ownership similarly, then deletes the
+  old review comment and creates a one-comment `COMMENT` review at the same
+  `path`/`side`/`line` (same technique as thread replies), returning the
+  refreshed detail. **Caveat:** the edited comment is a new upstream comment
+  with a new id/review id and the original text/history is lost upstream — this
+  is a BFF-side approximation of editing, documented for the UI.
+- Missing thread → `404 thread_not_found`; comment not in that thread →
+  `404 comment_not_found`; non-author without repository write access →
+  `403 forbidden`; Forgejo 404/403/422 map through the shared error contract.
+  All mutations are session + CSRF protected and never forward browser
+  credentials or OAuth tokens.
+
+### Repository file search (bounded path index)
+
+`GET /api/repos/:owner/:repo/search/files?q=&limit=&ref=` — Forgejo exposes no
+file/code search API (spec Gap E), so the BFF performs a **bounded recursive
+tree scan** at the resolved ref (default branch when `ref` is absent):
+
+- `q` is 2–200 chars, matched case-insensitively against the basename and full
+  path; `limit` is 1–50 (default 10). No content search and no synthetic
+  results — only real tree entries of type file/blob.
+- Scan bounds: 10,000 entries / 5,000 matches. Results are ranked basename
+  exact/prefix/contains above mid-path matches, then shorter paths; `truncated`
+  is true when the scan or result set was cut, or upstream reported a
+  truncated tree.
+- Each result is a shared `SearchResult` with `kind: 'file'`, basename title,
+  directory subtitle and app-relative href
+  `/repos/{owner}/{repo}/blob/{ref}/{path}` (path segments percent-encoded).
+  Upstream failures map through the normal error contract (404 for a missing
+  repo/ref, 502 for upstream errors).
+
+### Public user profile
+
+`GET /api/users/:login` returns `ForgeLiteUserProfile`:
+
+- `GET /users/{login}` for identity/bio/company/location/website/followers and
+  `GET /users/{login}/repos?limit=50` for the public repository list, mapped
+  through the existing `toForgeLiteUser`/`toRepoSummary` (config-derived clone
+  URLs, cached owner-type probe).
+- Only public data: private repositories are filtered out defensively,
+  `publicRepos` counts the returned public repositories (cap 50), and the email
+  address is only included for the signed-in user's own profile — another
+  account's email is always `null`. Session required; invalid login →
+  `400 invalid_login`, unknown user → `404 not_found`.
 
 `auth_error` codes redirected to the SPA: `state_mismatch`, `missing_code`,
 `provider_error`, `missing_id_token`, `invalid_id_token`, `identity_mismatch`,
@@ -394,8 +455,19 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
   are a lower bound beyond 500 closed PRs; detail subresources use a 100-item
   limit; `GET /api/repos` resolves user-vs-organization owners with a cached
   `GET /orgs/{owner}` probe.
+- **Comment editing is approximated**: Forgejo 17 has no edit API, so PATCH
+  delete+recreates the comment as a new one-comment COMMENT review — new
+  comment/review ids and the pre-edit text is not retained upstream. The UI
+  should treat the returned refreshed detail as authoritative.
+- **File search is a bounded tree scan**, not an index: no content search, a
+  capped repository size (10k entries) and `truncated` is set when the cap is
+  hit; large repositories will not return complete results until the BFF owns a
+  file index (spec Gap E migration path).
+- **Public profile caps**: only the first 50 public repositories are returned
+  and `publicRepos` reflects that returned set; email is hidden for other
+  accounts.
 - **Not implemented** (outside this slice): issue detail routes, Actions
-  routes/SSE, search, blame, webhook relay, preferences/persistence.
+  routes/SSE, blame, webhook relay, preferences/persistence.
 - Activity/notification `href`s are app-relative paths (`/repos/{owner}/{repo}/...`)
   matching the SPA router; they are not Forgejo UI links.
 - **Raw file previews**: `/raw` is download-only by design. Inert raster images

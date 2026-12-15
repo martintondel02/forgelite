@@ -11,6 +11,7 @@ import { registerErrorHandler } from './errors.js'
 import { registerAuthRoutes } from './routes/auth.js'
 import { registerHealthRoutes } from './routes/health.js'
 import { registerSessionRoutes } from './routes/session.js'
+import { registerUserRoutes } from './routes/users.js'
 import { registerConfigRoutes } from './routes/config.js'
 import { registerDashboardRoutes } from './routes/dashboard.js'
 import { registerRepoRoutes } from './routes/repos.js'
@@ -82,6 +83,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerAuthRoutes(app, services)
   registerHealthRoutes(app, services)
   registerSessionRoutes(app, services)
+  registerUserRoutes(app, services)
   registerConfigRoutes(app, services)
   registerDashboardRoutes(app, services)
   registerRepoRoutes(app, services)

@@ -208,3 +208,34 @@ describe('ForgejoClient URL and response handling', () => {
     ).rejects.toBeInstanceOf(ForgejoResponseTooLargeError)
   })
 })
+
+describe('ForgejoClient DELETE', () => {
+  it('sends allowlisted headers only, with no JSON body or content-type', async () => {
+    const fake = createFakeForgejo([
+      {
+        method: 'DELETE',
+        path: '/api/v1/repos/acme/proj/pulls/7/reviews/501/comments/9002',
+        respond: () => new Response(null, { status: 204 }),
+      },
+    ])
+    const client = new ForgejoClient({
+      baseUrl: BASE_URL,
+      identity: { login: 'alice' },
+      fetchImpl: fake.fetchImpl,
+    })
+
+    const result = await client.delete(
+      '/repos/acme/proj/pulls/7/reviews/501/comments/9002',
+    )
+    expect(result).toBeUndefined()
+
+    const call = fake.calls[0]!
+    expect(call.method).toBe('DELETE')
+    expect(Object.keys(call.headers).sort()).toEqual(['accept', 'user-agent', 'x-webauth-user'])
+    expect(call.headers['x-webauth-user']).toBe('alice')
+    expect(call.headers['content-type']).toBeUndefined()
+    expect(call.headers.authorization).toBeUndefined()
+    expect(call.headers.cookie).toBeUndefined()
+    expect(call.body).toBeNull()
+  })
+})

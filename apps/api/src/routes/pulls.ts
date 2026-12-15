@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type {
+  DeletePullThreadCommentResponse,
   MergePullRequestResponse,
   PullActor,
   PullCheck,
@@ -10,6 +11,7 @@ import type {
   PullRequestListResponse,
   PullRequestSummary,
   PullReviewComment,
+  PullReviewThread,
   ResolvePullThreadResponse,
   RepoSummary,
 } from '@forgelite/shared'
@@ -20,6 +22,7 @@ import { TimedCache } from '../lib/cache.js'
 import { mapWithConcurrency } from '../lib/concurrency.js'
 import { parseUnifiedDiff } from '../lib/diff.js'
 import {
+  readCommentId,
   readPositiveIntQuery,
   readPullNumber,
   readQueryString,
@@ -58,6 +61,7 @@ import {
   toPullReview,
 } from '../forgejo/pulls-mappers.js'
 import { buildReviewThreads, toPullReviewComment } from '../forgejo/thread-mappers.js'
+import type { AuthenticatedSession } from '../auth/sessions.js'
 import type { ThreadResolutionRecord } from '../auth/thread-resolution-store.js'
 import type { RepoListResponse } from '../types.js'
 
@@ -140,6 +144,10 @@ const resolveThreadSchema = z.object({
   resolved: z.boolean(),
 })
 
+const editThreadCommentSchema = z.object({
+  body: z.string().trim().min(1, 'A comment body is required.').max(MAX_BODY_LENGTH),
+})
+
 const replyThreadSchema = z.object({
   body: z.string().trim().min(1, 'A reply body is required.').max(MAX_BODY_LENGTH),
   path: z.string().trim().max(4096).default(''),
@@ -154,6 +162,7 @@ type CommentRequestBody = z.infer<typeof commentRequestSchema>
 type StateRequestBody = z.infer<typeof stateRequestSchema>
 type ResolveThreadBody = z.infer<typeof resolveThreadSchema>
 type ReplyThreadBody = z.infer<typeof replyThreadSchema>
+type EditThreadCommentBody = z.infer<typeof editThreadCommentSchema>
 
 interface PullCounts {
   open: number
@@ -468,6 +477,129 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
       return loadPullDetail(services, client, owner, repo, number)
     },
   )
+  // ── DELETE .../threads/:threadId/comments/:commentId ───────────────────────
+  app.delete(
+    '/api/repos/:owner/:repo/pulls/:number/threads/:threadId/comments/:commentId',
+    async (request) => {
+      const session = requireSession(request)
+      const { owner, repo } = readRepoParams(request.params)
+      const number = readPullNumber(request.params)
+      const threadId = readThreadId(request.params)
+      const commentId = readCommentId(request.params)
+      const client = services.forgejo({ login: session.record.login })
+
+      const detail = await loadPullDetail(services, client, owner, repo, number)
+      const located = requireThreadComment(detail, threadId, commentId)
+      await assertCanManageReviewComment(client, owner, repo, session, located.comment)
+
+      const reviewId = located.comment.reviewId
+      if (typeof reviewId !== 'number') {
+        throw new ApiError(
+          409,
+          'comment_not_deletable',
+          'Forgejo did not expose the review id for this comment, so it cannot be deleted.',
+        )
+      }
+
+      try {
+        await client.delete<unknown>(
+          `${repoApiPath(owner, repo)}/pulls/${number}/reviews/${reviewId}/comments/${commentId}`,
+        )
+      } catch (error) {
+        throw mapPullWriteError(error, 'The review comment could not be deleted.')
+      }
+
+      const response: DeletePullThreadCommentResponse = { threadId, commentId, deleted: true }
+      return response
+    },
+  )
+
+  // ── PATCH .../threads/:threadId/comments/:commentId ────────────────────────
+  app.patch(
+    '/api/repos/:owner/:repo/pulls/:number/threads/:threadId/comments/:commentId',
+    async (request) => {
+      const session = requireSession(request)
+      const { owner, repo } = readRepoParams(request.params)
+      const number = readPullNumber(request.params)
+      const threadId = readThreadId(request.params)
+      const commentId = readCommentId(request.params)
+      const body = parseJsonBody<EditThreadCommentBody>(request, editThreadCommentSchema)
+      const client = services.forgejo({ login: session.record.login })
+      const base = repoApiPath(owner, repo)
+
+      const detail = await loadPullDetail(services, client, owner, repo, number)
+      const located = requireThreadComment(detail, threadId, commentId)
+      await assertCanManageReviewComment(client, owner, repo, session, located.comment)
+
+      const reviewId = located.comment.reviewId
+      if (typeof reviewId !== 'number') {
+        throw new ApiError(
+          409,
+          'comment_not_editable',
+          'Forgejo did not expose the review id for this comment, so it cannot be edited.',
+        )
+      }
+
+      const targetPath = located.comment.path.length > 0
+        ? located.comment.path
+        : located.thread.path
+      if (targetPath.length === 0) {
+        throw new ApiError(
+          409,
+          'comment_not_editable',
+          'This review comment has no file path and cannot be recreated.',
+        )
+      }
+      const targetSide = located.comment.side
+      const targetLine = located.comment.line ?? (located.thread.line > 0 ? located.thread.line : null)
+      const targetStartLine = located.comment.startLine
+
+      // Forgejo 17 has no review-comment edit API. Delete the old comment and
+      // recreate it at the same path/side/line as a one-comment COMMENT review
+      // (same approach as thread replies). Caveat: the recreated comment gets a
+      // NEW id/review id and the edit history is lost upstream; this is
+      // documented in README and must be treated as a BFF-side approximation.
+      try {
+        await client.delete<unknown>(
+          `${base}/pulls/${number}/reviews/${reviewId}/comments/${commentId}`,
+        )
+      } catch (error) {
+        throw mapPullWriteError(error, 'The review comment could not be removed for editing.')
+      }
+
+      const replacement: ForgejoCreateReviewComment = {
+        path: targetPath,
+        body: body.body,
+      }
+      if (targetLine !== null && targetLine > 0) {
+        if (targetSide === 'new') replacement.new_position = targetLine
+        else replacement.old_position = targetLine
+      }
+      if (targetStartLine !== null && targetLine !== null && targetLine > targetStartLine) {
+        replacement.extra_lines_count = targetLine - targetStartLine
+      }
+
+      try {
+        await client.post<unknown>(`${base}/pulls/${number}/reviews`, {
+          event: 'COMMENT',
+          body: body.body,
+          comments: [replacement],
+        })
+      } catch (error) {
+        request.log.error(
+          { err: error },
+          'review comment was deleted but its edited replacement could not be created',
+        )
+        throw mapPullWriteError(
+          error,
+          'The review comment was removed but the edited replacement could not be created.',
+        )
+      }
+
+      return loadPullDetail(services, client, owner, repo, number)
+    },
+  )
+
 }
 
 /**
@@ -491,6 +623,49 @@ async function hasRepoWriteAccess(
   } catch {
     return false
   }
+}
+
+/** Find a comment inside the requested thread; 404s distinguish thread/comment. */
+function requireThreadComment(
+  detail: PullRequestDetail,
+  threadId: string,
+  commentId: number,
+): { thread: PullReviewThread; comment: PullReviewComment } {
+  const thread = detail.threads.find((candidate) => candidate.id === threadId)
+  if (!thread) {
+    throw new ApiError(404, 'thread_not_found', 'The review thread was not found on this pull request.')
+  }
+  const comment = thread.comments.find((candidate) => candidate.id === commentId)
+  if (!comment) {
+    throw new ApiError(
+      404,
+      'comment_not_found',
+      'The review comment was not found in this review thread.',
+    )
+  }
+  return { thread, comment }
+}
+
+/**
+ * Authors may manage their own comments; site admins and repository
+ * push/admin collaborators may manage any comment in the repository.
+ */
+async function assertCanManageReviewComment(
+  client: ForgejoClient,
+  owner: string,
+  repo: string,
+  session: AuthenticatedSession,
+  comment: PullReviewComment,
+): Promise<void> {
+  const login = session.record.login
+  if (comment.author.login.toLowerCase() === login.toLowerCase()) return
+  if (session.record.isAdmin) return
+  if (await hasRepoWriteAccess(client, owner, repo, login)) return
+  throw new ApiError(
+    403,
+    'forbidden',
+    'You do not have permission to edit or delete this review comment.',
+  )
 }
 
 /** Map shared inline-comment targets to Forgejo's review-comment payload. */

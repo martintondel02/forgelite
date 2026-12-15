@@ -3,6 +3,8 @@ import type {
   IssueComment,
   IssueDetail,
   IssueLabel,
+  IssueLabelOption,
+  IssueMilestoneOption,
   IssueState,
   IssueSummary,
 } from '@forgelite/shared'
@@ -24,6 +26,9 @@ export interface ForgejoIssueMilestone {
   id?: number
   title?: string
   state?: string
+  /** Deadline; absent/null when the milestone has no due date. */
+  due_on?: string | null
+  description?: string
 }
 
 /** Fields of `GET /repos/{owner}/{repo}/issues[/{index}]` the BFF reads. */
@@ -91,6 +96,42 @@ export function toIssueLabels(labels: readonly ForgejoLabel[] | null | undefined
     mapped.push({ name, color: nonEmptyString(label.color) ?? DEFAULT_LABEL_COLOR })
   }
   return mapped
+}
+
+/** Forgejo emits Go's zero timestamp for "no deadline"; treat it as absent. */
+function issueDateOrUndefined(value: unknown): string | undefined {
+  const raw = nonEmptyString(value)
+  if (raw === null) return undefined
+  if (raw.startsWith('0001-01-01')) return undefined
+  return raw
+}
+
+/** Map a repository label to the metadata-editing catalogue option. */
+export function toIssueLabelOption(raw: ForgejoLabel): IssueLabelOption | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const id =
+    typeof raw.id === 'number' && Number.isSafeInteger(raw.id) && raw.id > 0 ? raw.id : null
+  const name = nonEmptyString(raw.name)
+  if (id === null || name === null) return null
+  return {
+    id,
+    name,
+    color: nonEmptyString(raw.color) ?? DEFAULT_LABEL_COLOR,
+    description: nonEmptyString(raw.description),
+  }
+}
+
+/** Map a repository milestone to the metadata-editing catalogue option. */
+export function toIssueMilestoneOption(raw: ForgejoIssueMilestone): IssueMilestoneOption | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const id =
+    typeof raw.id === 'number' && Number.isSafeInteger(raw.id) && raw.id > 0 ? raw.id : null
+  const title = nonEmptyString(raw.title)
+  if (id === null || title === null) return null
+  const option: IssueMilestoneOption = { id, title, state: toIssueState(raw.state) }
+  const dueOn = issueDateOrUndefined(raw.due_on)
+  if (dueOn !== undefined) option.dueOn = dueOn
+  return option
 }
 
 function toAssigneeLogins(raw: ForgejoIssue): string[] {
@@ -167,11 +208,16 @@ export function isPullRequestIssue(raw: ForgejoIssue): boolean {
 }
 
 /** Read a Forgejo list payload that may be a bare array or `{ data: [...] }`. */
-export function asIssueArray(value: unknown): ForgejoIssue[] {
-  if (Array.isArray(value)) return value as ForgejoIssue[]
+export function asUnknownArray(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value
   if (typeof value === 'object' && value !== null) {
     const data = (value as { data?: unknown }).data
-    if (Array.isArray(data)) return data as ForgejoIssue[]
+    if (Array.isArray(data)) return data
   }
   return []
+}
+
+/** Read a Forgejo issue list payload that may be a bare array or `{ data: [...] }`. */
+export function asIssueArray(value: unknown): ForgejoIssue[] {
+  return asUnknownArray(value) as ForgejoIssue[]
 }

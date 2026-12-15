@@ -10,10 +10,19 @@
 export interface ForgejoUser {
   id?: number
   login?: string
+  login_name?: string
   full_name?: string
   email?: string
   avatar_url?: string
   is_admin?: boolean
+  /** Forgejo exposes free-text profile fields; visibility is enforced upstream. */
+  description?: string | null
+  company?: string | null
+  location?: string | null
+  website?: string | null
+  followers_count?: number
+  following_count?: number
+  starred_repos_count?: number
 }
 
 export interface ForgejoRepository {
@@ -278,4 +287,13 @@ export interface ForgejoMergePullRequestOption {
   MergeTitleField?: string
   MergeMessageField?: string
   head_commit_id?: string
+}
+
+export interface ForgejoGitTree {
+  sha?: string
+  url?: string
+  entries?: ForgejoContentEntry[] | null
+  truncated?: boolean
+  page?: number
+  total_count?: number
 }
