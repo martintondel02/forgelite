@@ -1,0 +1,86 @@
+# =============================================================================
+# ForgeLite reference edge configuration (spec Appendix B, two-host default)
+# =============================================================================
+#
+#   https://APP_HOST  -> ForgeLite SPA + BFF (web:8787): /api/*, /auth/*, SPA
+#   https://GIT_HOST  -> Forgejo Git smart HTTP, LFS, OAuth login/authorize.
+#                        /api/* is blocked: Forgejo's API is never public.
+#
+# TLS certificates are obtained automatically via ACME (ports 80/443 must be
+# reachable and both hostnames must resolve to this host). For local/homelab
+# tests use .localhost hostnames (Caddy then uses its internal CA) or add the
+# global `local_certs` option; never do that on a public deployment.
+#
+# Environment variables (injected by docker compose): APP_HOST, GIT_HOST,
+# ACME_EMAIL.
+#
+# Stock Caddy has no built-in rate limiter. Do NOT claim edge-level rate
+# limiting here: the ForgeLite BFF enforces per-user/IP/route limits for auth,
+# search, mutations and SSE (spec §6.5). Add a WAF/plugin only if needed.
+# =============================================================================
+{
+	email {$ACME_EMAIL}
+	# Uncomment ONLY for a local/internal deployment with Caddy's local CA:
+	# local_certs
+}
+
+# -----------------------------------------------------------------------------
+# App host: ForgeLite SPA + BFF.
+# -----------------------------------------------------------------------------
+{$APP_HOST} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		# The SPA is self-contained; inline styles are required by the design
+		# system, no inline scripts and no third-party script origins.
+		Content-Security-Policy "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# The browser must never be able to inject Forgejo's reverse-proxy identity
+	# headers. The BFF constructs outbound headers from the server-side session
+	# only (spec §5.5); these directives are defence in depth.
+	request_header -X-WEBAUTH-USER
+	request_header -X-WEBAUTH-EMAIL
+	request_header -X-WEBAUTH-FULLNAME
+
+	# Single upstream for the SPA, /api/* and /auth/*: the BFF serves the static
+	# build and handles the API and OAuth routes.
+	reverse_proxy web:8787
+}
+
+# -----------------------------------------------------------------------------
+# Git host: Forgejo Git smart HTTP, LFS, OAuth login/authorize and the
+# administrator escape hatch (Forgejo web UI). No Forgejo API through the edge.
+# -----------------------------------------------------------------------------
+{$GIT_HOST} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Same identity-header stripping on the Git host: Forgejo must only ever
+	# receive X-WEBAUTH-USER from the BFF on the private api network, never from
+	# the browser.
+	request_header -X-WEBAUTH-USER
+	request_header -X-WEBAUTH-EMAIL
+	request_header -X-WEBAUTH-FULLNAME
+
+	# Forgejo's API is reachable only from the BFF (http://forgejo-api:3000).
+	# Return a plain 404 on the public edge, matching the spec's "not found"
+	# posture for private API paths.
+	@forgejoApi path /api /api/*
+	respond @forgejoApi 404
+
+	# Git smart HTTP (/owner/repo.git/...), LFS, /login/oauth/*, /user/login,
+	# static assets and the Forgejo web UI all stay available behind this proxy.
+	reverse_proxy forgejo:3000
+}

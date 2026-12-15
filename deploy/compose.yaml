@@ -1,0 +1,392 @@
+# ForgeLite production stack — profile 1, "ForgeLite Box".
+#
+# Run from this directory (deploy/.env is loaded automatically):
+#     docker compose up -d --build
+#     docker compose config -q
+#
+# Topology (spec §5.3, Appendix B/C):
+#
+#   browser ──HTTPS──▶ Caddy (ports 80/443) ──┬─▶ web:8787   ForgeLite SPA + BFF
+#                                             └─▶ forgejo:3000  Git smart HTTP + OAuth
+#   git/SSH ──port 2222──────────────────────────▶ Forgejo internal SSH
+#
+#   api network (internal, 172.30.0.0/24): BFF (fixed 172.30.0.10) ↔ Forgejo
+#     (alias forgejo-api). Forgejo honours reverse-proxy identity headers ONLY
+#     from 172.30.0.10, so the BFF is the only component that can act as a
+#     Forgejo user. Forgejo's HTTP/API port 3000 is never published.
+#   data network (internal): Forgejo ↔ PostgreSQL only.
+#   edge network: Caddy, web, forgejo, optional runner. ACME needs egress.
+#
+# Storage split (spec Appendix C):
+#   forgejo-data ......... Forgejo only: app.ini (SECRET_KEY, DB password), LFS,
+#                          attachments, queues, indexers, SSH host keys.
+#   forgejo-repositories . Bare Git repos; writable for Forgejo, mounted
+#                          read-only into the BFF for the future blame/index
+#                          worker. forgejo-data is NEVER mounted into the BFF.
+#
+# Images: the tags below are readable but not reproducible. Before production,
+# replace every upstream tag with an immutable digest, e.g.
+#     docker buildx imagetools inspect codeberg.org/forgejo/forgejo:17.0.3-rootless
+# and pin `image: <name>@sha256:<digest>`. Never use `latest`.
+#
+# Secrets: values live in deploy/.env (git-ignored) and are delivered to the
+# containers as Compose secrets under /run/secrets/. This file contains no
+# credentials. Real deployments should prefer an external secret manager or
+# file-based secret sources; see deploy/README.md.
+name: forgelite
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ---------------------------------------------------------------------------
+  # PostgreSQL 17 — Forgejo database (the BFF gets a separate database on the
+  # same server, created by the init script on first boot).
+  # ---------------------------------------------------------------------------
+  db:
+    image: postgres:17-alpine # replace tag with @sha256:<digest> for production
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in deploy/.env}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      # Consumed only by the first-boot init script below.
+      FORGELITE_DB_NAME: ${FORGELITE_DB_NAME:-forgelite}
+      FORGELITE_DB_USER: ${FORGELITE_DB_USER:-forgelite_app}
+      FORGELITE_DB_PASSWORD_FILE: /run/secrets/forgelite_db_password
+      TZ: ${TZ:-UTC}
+    secrets:
+      - postgres_password
+      - forgelite_db_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # First-boot only: creates the separate BFF database and its role.
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ---------------------------------------------------------------------------
+  # One-shot ownership fix for the dedicated repository volume.
+  # Docker creates an empty named volume owned by root; rootless Forgejo and
+  # the BFF both run as UID/GID 1000. Re-uses the pinned Forgejo image so no
+  # extra image enters the supply chain.
+  # ---------------------------------------------------------------------------
+  forgejo-volume-init:
+    image: codeberg.org/forgejo/forgejo:17.0.3-rootless # same digest as forgejo
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "chown -R 1000:1000 /repositories && chmod 0750 /repositories"
+    restart: "no"
+    logging: *default-logging
+    network_mode: "none"
+    volumes:
+      - forgejo-repositories:/repositories
+
+  # ---------------------------------------------------------------------------
+  # Forgejo 17.0.3 (rootless). 17.0.3 is the current stable at the time of the
+  # spec; the LTS line is 15.0.x and v19 is the next planned LTS (spec §6.3).
+  # Choose the line deliberately, replace the tag with an exact digest, read
+  # the release notes, and re-run the BFF contract tests before upgrading.
+  # ---------------------------------------------------------------------------
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:17.0.3-rootless # replace tag with @sha256:<digest>
+    restart: unless-stopped
+    logging: *default-logging
+    # Rootless image: runs as UID/GID 1000; repo volume is prepared above.
+    user: "1000:1000"
+    depends_on:
+      db:
+        condition: service_healthy
+      forgejo-volume-init:
+        condition: service_completed_successfully
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      TZ: ${TZ:-UTC}
+      # Public identity: ROOT_URL must be the public Git URL so OAuth redirects,
+      # webhooks, clone URLs and generated links are correct.
+      # Do NOT set PROTOCOL=https: Forgejo would terminate TLS itself.
+      # Caddy terminates TLS and proxies plain HTTP to forgejo:3000.
+      FORGEJO__server__DOMAIN: ${GIT_HOST:?set GIT_HOST in deploy/.env}
+      FORGEJO__server__ROOT_URL: https://${GIT_HOST:?set GIT_HOST in deploy/.env}/
+      FORGEJO__server__HTTP_PORT: "3000"
+      # Rootless image uses Forgejo's built-in SSH server on 2222.
+      FORGEJO__server__START_SSH_SERVER: "true"
+      FORGEJO__server__SSH_DOMAIN: ${GIT_HOST:?set GIT_HOST in deploy/.env}
+      FORGEJO__server__SSH_PORT: "${PUBLIC_SSH_PORT:-2222}"
+      FORGEJO__server__SSH_LISTEN_PORT: "2222"
+      # LFS endpoints are served by Forgejo behind the Git host.
+      FORGEJO__server__LFS_START_SERVER: "true"
+      # Git data lives on its own volume so it can be shared read-only with the
+      # BFF without exposing app.ini, LFS, attachments or the database.
+      FORGEJO__repository__ROOT: /repositories
+      # --- Private API identity path (spec §5.5) ---------------------------
+      # The BFF authenticates every Forgejo API call with X-WEBAUTH-USER,
+      # derived from the server-side session. Forgejo accepts that header only
+      # from the fixed BFF address on the `api` network.
+      FORGEJO__service__ENABLE_REVERSE_PROXY_AUTHENTICATION_API: "true"
+      FORGEJO__security__REVERSE_PROXY_AUTHENTICATION_USER: X-WEBAUTH-USER
+      FORGEJO__security__REVERSE_PROXY_TRUSTED_PROXIES: "172.30.0.10/32"
+      # --- Database --------------------------------------------------------
+      FORGEJO__database__DB_TYPE: postgres
+      FORGEJO__database__HOST: db:5432
+      FORGEJO__database__NAME: ${POSTGRES_DB:?set POSTGRES_DB in deploy/.env}
+      FORGEJO__database__USER: ${POSTGRES_USER:?set POSTGRES_USER in deploy/.env}
+      # Forgejo reads these through its documented *_URI settings; the value
+      # is a file: URI pointing at the Compose secret mount.
+      FORGEJO__database__PASSWD_URI: file:/run/secrets/postgres_password
+      # --- First boot and security defaults --------------------------------
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__security__SECRET_KEY_URI: file:/run/secrets/forgejo_secret_key
+      FORGEJO__oauth2__ENABLED: "true"
+      FORGEJO__oauth2__JWT_SECRET_URI: file:/run/secrets/forgejo_jwt_secret
+      # Private instance: admins invite users.
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      # Keep REQUIRE_SIGNIN_VIEW=false: Forgejo then allows the anonymous
+      # GET /api/v1/version capability probe the BFF performs (with
+      # REQUIRE_SIGNIN_VIEW=true Forgejo answers 403 and the BFF reports the
+      # Forgejo version as "unknown"). Private repositories still require auth.
+      # Set it to true only if the Forgejo web UI must be fully private.
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "false"
+      # Actions can be enabled without a runner (the runner profile is optional);
+      # jobs stay queued until a runner is registered.
+      FORGEJO__actions__ENABLED: "true"
+    secrets:
+      - postgres_password
+      - forgejo_secret_key
+      - forgejo_jwt_secret
+    volumes:
+      # Config, SECRET_KEY, LFS, attachments, queues, indexers, SSH keys. Only
+      # Forgejo may ever see this volume.
+      - forgejo-data:/var/lib/gitea
+      # Bare Git repositories only.
+      - forgejo-repositories:/repositories
+    networks:
+      edge: {}
+      api:
+        aliases:
+          - forgejo-api
+      data: {}
+    # SSH is the ONLY published Forgejo port. HTTP/API 3000 stays private.
+    ports:
+      - "${PUBLIC_SSH_PORT:-2222}:2222"
+    expose:
+      - "3000"
+    healthcheck:
+      test:
+        ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:3000/api/healthz"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  # ---------------------------------------------------------------------------
+  # ForgeLite web (React SPA) + BFF (Fastify), built from the repository root
+  # Dockerfile. Serves the built SPA from WEB_DIST; the BFF listens on 8787 and
+  # is only reachable through Caddy on the edge network.
+  # ---------------------------------------------------------------------------
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        # Production image runs the live SPA (not the demo/mock prototype).
+        VITE_LIVE_API: "true"
+    image: ${FORGELITE_IMAGE:-forgelite/web:0.1.0}
+    restart: unless-stopped
+    init: true
+    logging: *default-logging
+    # UID/GID 1000 matches rootless Forgejo so the read-only repo volume is
+    # readable; the image itself also runs as UID 1000 (node user).
+    user: "1000:1000"
+    depends_on:
+      forgejo-volume-init:
+        condition: service_completed_successfully
+      forgejo:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "8787"
+      WEB_DIST: /app/apps/web/dist
+      # Browser-facing and server-facing Forgejo endpoints differ on purpose.
+      FORGEJO_PUBLIC_URL: https://${GIT_HOST:?set GIT_HOST in deploy/.env}
+      FORGEJO_INTERNAL_URL: http://forgejo-api:3000
+      PUBLIC_GIT_URL: https://${GIT_HOST:?set GIT_HOST in deploy/.env}
+      PUBLIC_SSH_PORT: "${PUBLIC_SSH_PORT:-2222}"
+      # OAuth application registered in Forgejo for ForgeLite.
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID in deploy/.env}
+      # Secret files are mapped to OIDC_CLIENT_SECRET / SESSION_SECRET by the
+      # image entrypoint (deploy/docker-entrypoint.sh) before the BFF starts.
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      SESSION_SECRET_FILE: /run/secrets/session_secret
+      OIDC_REDIRECT_URI: https://${APP_HOST:?set APP_HOST in deploy/.env}/auth/callback
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      # Caddy is the only ingress; trust its X-Forwarded-For so BFF rate limits
+      # are per client IP rather than per Caddy container IP.
+      TRUST_PROXY: "true"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TZ: ${TZ:-UTC}
+    secrets:
+      - session_secret
+      - oidc_client_secret
+    volumes:
+      # Read-only bare Git repositories for the blame/index worker. NEVER mount
+      # forgejo-data here: it holds app.ini (SECRET_KEY, DB password) and LFS.
+      - forgejo-repositories:/repositories:ro
+    networks:
+      edge: {}
+      api:
+        ipv4_address: 172.30.0.10
+    # Defence in depth for the highest-value service: unprivileged, no new
+    # privileges, no Linux capabilities.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      # /api/health exists even when Forgejo is unavailable (spec §6.6).
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + (process.env.PORT || 8787) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ---------------------------------------------------------------------------
+  # Caddy 2 — TLS for both hostnames, compression, security headers, identity
+  # header stripping, and the Git-host /api block. Stock Caddy has NO rate
+  # limiter; per-user/IP/route limits are enforced by the BFF (spec §6.5).
+  # ---------------------------------------------------------------------------
+  caddy:
+    image: caddy:2-alpine # replace tag with @sha256:<digest>
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      web:
+        condition: service_started
+      forgejo:
+        condition: service_started
+    environment:
+      APP_HOST: ${APP_HOST:?set APP_HOST in deploy/.env}
+      GIT_HOST: ${GIT_HOST:?set GIT_HOST in deploy/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in deploy/.env}
+      TZ: ${TZ:-UTC}
+    ports:
+      - "80:80" # ACME HTTP-01 challenge + redirect
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - edge
+    healthcheck:
+      test:
+        ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  # OPTIONAL: Forgejo Actions runner (profile "runner").
+  #
+  # Register it once, then start it:
+  #     docker compose --profile runner run --rm runner \
+  #       forgejo-runner register --no-interactive \
+  #       --instance http://forgejo:3000 \
+  #       --token <RUNNER_REGISTRATION_TOKEN> \
+  #       --name forgelite-runner --labels docker
+  #     docker compose --profile runner up -d runner
+  #
+  # The runner needs a container runtime to execute jobs (a rootless dind
+  # sidecar or a separate runner host). Do NOT publish the Docker socket to the
+  # jobs. For multi-user/public instances run the runner on its own host
+  # (spec §6.5); the small all-in-one profile accepts that risk explicitly.
+  # ---------------------------------------------------------------------------
+  runner:
+    image: data.forgejo.org/forgejo/runner:13 # replace tag with @sha256:<digest>
+    profiles: ["runner"]
+    restart: unless-stopped
+    logging: *default-logging
+    user: "1000:1000"
+    depends_on:
+      forgejo:
+        condition: service_healthy
+    volumes:
+      - runner-data:/data
+    command: ["forgejo-runner", "daemon", "--config", "/data/config.yml"]
+    networks:
+      - edge
+
+# -----------------------------------------------------------------------------
+# Secrets. Values are read from deploy/.env (git-ignored) and mounted as files;
+# no credential appears in this file or in image layers.
+# Real deployments may switch the sources to `file:` or `external:` secrets.
+# -----------------------------------------------------------------------------
+secrets:
+  # The same PostgreSQL superuser password is used by the server and by
+  # Forgejo's database connection (POSTGRES_USER is the Forgejo role).
+  postgres_password:
+    environment: POSTGRES_PASSWORD
+  forgejo_secret_key:
+    environment: FORGEJO_SECRET_KEY
+  forgejo_jwt_secret:
+    environment: FORGEJO_JWT_SECRET
+  forgelite_db_password:
+    environment: FORGELITE_DB_PASSWORD
+  session_secret:
+    environment: SESSION_SECRET
+  oidc_client_secret:
+    environment: OIDC_CLIENT_SECRET
+
+# -----------------------------------------------------------------------------
+# Persistent state. Names are stable so backup/restore commands can address
+# them directly (docs/runbooks/backup-restore.md).
+# -----------------------------------------------------------------------------
+volumes:
+  forgejo-data:
+    name: forgelite-forgejo-data
+  forgejo-repositories:
+    name: forgelite-forgejo-repositories
+  postgres-data:
+    name: forgelite-postgres-data
+  caddy-data:
+    name: forgelite-caddy-data
+  caddy-config:
+    name: forgelite-caddy-config
+  runner-data:
+    name: forgelite-runner-data
+
+networks:
+  # Public edge: only Caddy publishes ports. ACME egress must work.
+  edge:
+    name: forgelite-edge
+  # Dedicated BFF ↔ Forgejo API network. Internal: no route to the internet.
+  # The BFF has a fixed address because Forgejo trusts exactly that address
+  # for reverse-proxy identity headers.
+  api:
+    name: forgelite-api
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  # PostgreSQL network: Forgejo (and later the BFF DB store) only.
+  data:
+    name: forgelite-data
+    internal: true

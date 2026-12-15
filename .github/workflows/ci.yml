@@ -1,0 +1,71 @@
+# ForgeLite CI — install, typecheck, build on Node 24.
+#
+# Deliberately does not require a Docker daemon: the build job only uses Node,
+# and the deployment-config job runs a static Python validator (see
+# deploy/scripts/validate-deployment.py) instead of `docker compose config`.
+# Run `docker compose config -q` on the deployment host before rolling out.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege: the workflow only reads the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: install, typecheck and build (Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build web and API
+        run: npm run build
+
+      - name: Build web in live mode
+        # The production Docker image uses VITE_LIVE_API=true; keep that path
+        # compiling in CI even though the default local build is demo mode.
+        run: VITE_LIVE_API=true npm run build -w @forgelite/web
+
+  deployment-config:
+    name: deployment config checks (no Docker daemon)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML
+        run: python3 -m pip install --user pyyaml
+
+      - name: Validate compose, Caddyfile, Dockerfile and CI contract
+        run: python3 deploy/scripts/validate-deployment.py

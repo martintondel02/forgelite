@@ -1,0 +1,41 @@
+# Build context for the root Dockerfile. Keep it small and free of secrets.
+.git
+.gitignore
+.github
+.vscode
+.idea
+
+# Dependencies and build output are always produced inside the image.
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+.npm-cache
+.npm-logs
+.preview
+
+# Never ship local environment files or certificates into an image layer.
+.env
+.env.*
+*.local
+*.pem
+*.key
+*.crt
+deploy/.env
+
+# Local development state and tooling.
+.forgelite-data
+forgelite-data
+tsconfig.lead.json
+*.log
+npm-debug.log*
+
+# Documentation and ops files not needed to build or run the image.
+docs
+README.md
+deploy/Caddyfile
+deploy/compose.yaml
+deploy/README.md
+deploy/postgres
+deploy/scripts
