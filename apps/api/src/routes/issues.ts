@@ -121,7 +121,7 @@ export function registerIssueRoutes(app: FastifyInstance, services: Services): v
 
     const [list, counts] = await Promise.all([
       client.getWithMeta<unknown>(`${base}/issues`, listQuery),
-      loadIssueCounts(client, base, owner, repo, q, labels, countsCache),
+      loadIssueCounts(client, base, owner, repo, q, labels, countsCache, session.record.login),
     ])
 
     const items: IssueSummary[] = []
@@ -274,8 +274,11 @@ async function loadIssueCounts(
   q: string | undefined,
   labels: string | undefined,
   cache: TimedCache<IssueCounts>,
+  viewerLogin: string,
 ): Promise<IssueCounts> {
-  const cacheKey = `${owner}/${repo}|${q ?? ''}|${labels ?? ''}`.toLowerCase()
+  // Counts can depend on the viewer's repository permissions; never share a
+  // cache entry across identities even when the path and filters match.
+  const cacheKey = `${viewerLogin.toLowerCase()}|${owner}/${repo}|${q ?? ''}|${labels ?? ''}`.toLowerCase()
   const cached = cache.get(cacheKey)
   if (cached) return cached
 

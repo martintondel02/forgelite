@@ -114,6 +114,11 @@ const reviewComments502 = [
 
 function detailRoutes(): FakeRoute[] {
   return [
+    {
+      method: 'GET',
+      path: '/api/v1/repos/acme/proj/collaborators/dave/permission',
+      respond: () => jsonResponse({ pull: true, push: false, admin: false }),
+    },
     { method: 'GET', path: '/api/v1/repos/acme/proj/pulls/7', respond: () => jsonResponse(pull) },
     { method: 'GET', path: '/api/v1/repos/acme/proj/pulls/7/reviews', respond: () => jsonResponse(reviews) },
     {
@@ -291,6 +296,37 @@ describe('thread resolve overlay', () => {
     // Persistence is keyed by repo/pull and survives separate lookups.
     const stored = await overlay.list('ACME/Proj', 7)
     expect(stored.get(newSide.id)).toMatchObject({ resolved: false, resolvedBy: { login: 'alice' } })
+    await app.close()
+  })
+
+  it('rejects resolve by a reader who is neither author nor participant nor writer', async () => {
+    const overlay = new InMemoryThreadResolutionStore()
+    const { app, config, store } = await buildTestApp(detailRoutes(), {}, { threadResolutionStore: overlay })
+    const daveSession = await createTestSession(config, store, {
+      login: 'dave',
+      name: 'Dave Reader',
+      email: 'dave@example.test',
+      avatarUrl: 'https://git.example.test/a/dave',
+    })
+    const aliceSession = await createTestSession(config, store)
+    const detail = await getDetail(app, sessionCookieHeader(aliceSession))
+    const newSide = detail.threads.find(
+      (thread) => thread.side === 'new' && thread.path === 'src/a.ts',
+    )!
+
+    const denied = await app.inject({
+      method: 'POST',
+      url: `/api/repos/acme/proj/pulls/7/threads/${newSide.id}/resolve`,
+      headers: {
+        cookie: sessionCookieHeader(daveSession),
+        'content-type': 'application/json',
+        'x-csrf-token': daveSession.csrfToken,
+      },
+      payload: { resolved: true },
+    })
+    expect(denied.statusCode).toBe(403)
+    expect(denied.json()).toMatchObject({ error: { code: 'forbidden' } })
+    expect((await overlay.list('acme/proj', 7)).size).toBe(0)
     await app.close()
   })
 

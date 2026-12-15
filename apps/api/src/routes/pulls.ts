@@ -10,6 +10,7 @@ import type {
   PullRequestListResponse,
   PullRequestSummary,
   PullReviewComment,
+  PullReviewThread,
   ResolvePullThreadResponse,
   RepoSummary,
 } from '@forgelite/shared'
@@ -359,6 +360,18 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
         throw new ApiError(404, 'thread_not_found', 'The review thread was not found on this pull request.')
       }
 
+      // Forgejo 17 has no resolve API, so the BFF overlay is the authority.
+      // Enforce the same class of permission Forgejo's web conversation action
+      // uses before writing it: the PR author, a participant in the thread, or
+      // a repository collaborator with push/admin permission may resolve.
+      if (!(await canResolveThread(client, owner, repo, session.record.login, detail.author.login, thread))) {
+        throw new ApiError(
+          403,
+          'forbidden',
+          'You do not have permission to resolve this review conversation.',
+        )
+      }
+
       const actor: PullActor = {
         login: session.record.login,
         name: session.record.name,
@@ -445,6 +458,34 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
       return loadPullDetail(services, client, owner, repo, number)
     },
   )
+}
+
+/**
+ * Resolve authorization for the BFF overlay (Forgejo 17).
+ *
+ * Allow the pull-request author, a participant in the thread, or a repo
+ * collaborator with push/admin. The permission probe is best-effort: on
+ * failure we fail closed. It is only reached when the author/participant
+ * checks do not already allow the action.
+ */
+async function canResolveThread(
+  client: ForgejoClient,
+  owner: string,
+  repo: string,
+  login: string,
+  pullAuthor: string,
+  thread: PullReviewThread,
+): Promise<boolean> {
+  if (login === pullAuthor) return true
+  if (thread.comments.some((comment) => comment.author.login === login)) return true
+  try {
+    const permission = await client.get<{ push?: boolean; admin?: boolean }>(
+      `${repoApiPath(owner, repo)}/collaborators/${encodeURIComponent(login)}/permission`,
+    )
+    return permission?.push === true || permission?.admin === true
+  } catch {
+    return false
+  }
 }
 
 /** Map shared inline-comment targets to Forgejo's review-comment payload. */

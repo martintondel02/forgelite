@@ -1,3 +1,4 @@
+import { safeMarkdownHref } from '../lib/markdown';
 import {
   cloneElement,
   createContext,
@@ -993,19 +994,23 @@ function renderInline(text: string, keyBase: string): InlineNode[] {
     } else if (value.startsWith('[')) {
       const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(value);
       if (link) {
-        const href = link[2];
-        const internal = href.startsWith('/');
-        nodes.push(
-          <a
-            key={key}
-            href={href}
-            data-internal={internal ? '' : undefined}
-            target={internal ? undefined : '_blank'}
-            rel={internal ? undefined : 'noreferrer noopener'}
-          >
-            {link[1]}
-          </a>,
-        );
+        const href = safeMarkdownHref(link[2]);
+        if (href === null) {
+          nodes.push(value);
+        } else {
+          const internal = href.startsWith('/') || href.startsWith('#');
+          nodes.push(
+            <a
+              key={key}
+              href={href}
+              data-internal={internal ? '' : undefined}
+              target={internal ? undefined : '_blank'}
+              rel={internal ? undefined : 'noreferrer noopener'}
+            >
+              {link[1]}
+            </a>,
+          );
+        }
       } else {
         nodes.push(value);
       }
