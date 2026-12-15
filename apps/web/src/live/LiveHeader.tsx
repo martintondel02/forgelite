@@ -16,6 +16,7 @@ export function LiveHeader({
   onToggleTheme,
   onSignOut,
   signingOut,
+  context,
 }: {
   user: ForgeLiteUser;
   instance: InstanceInfo | null;
@@ -23,6 +24,8 @@ export function LiveHeader({
   onToggleTheme: () => void;
   onSignOut: () => void;
   signingOut: boolean;
+  /** Optional breadcrumb, e.g. `owner/repo` on pull-request routes. */
+  context?: string;
 }) {
   return (
     <header className="global-header live-header">
@@ -37,6 +40,12 @@ export function LiveHeader({
           <span className="live-header__instance mono" title="Identity and data come from this Forgejo instance">
             {instance ? forgejoVersionLabel(instance.forgejoVersion) : 'Self-hosted'}
           </span>
+          {context && (
+            <>
+              <span className="global-header__crumb-sep" aria-hidden="true">/</span>
+              <span className="live-header__context mono">{context}</span>
+            </>
+          )}
         </div>
 
         <div className="live-header__right">

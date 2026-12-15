@@ -294,6 +294,24 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
   throw error;
 }
 
+/**
+ * Public generic request entry point for live feature modules (dashboard,
+ * pull requests, …). Same-origin, cookie-only, CSRF-aware, ApiError-normalised.
+ */
+export interface ApiRequestOptions {
+  method?: HttpMethod;
+  body?: unknown;
+  signal?: AbortSignal;
+  /** Internal: a CSRF retry may only happen once. */
+  retryOnCsrfFailure?: boolean;
+  /** Internal: the session probe must not emit the expiry event on 401. */
+  suppressSessionExpiredEvent?: boolean;
+}
+
+export function apiRequest<T>(url: string, options: ApiRequestOptions = {}): Promise<T> {
+  return request<T>(url, options);
+}
+
 /* ------------------------------------------------------------------ */
 /* Endpoints                                                           */
 /* ------------------------------------------------------------------ */

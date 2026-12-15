@@ -57,6 +57,8 @@ function useListSkeleton(repoId: string) {
 }
 
 function commentCount(pr: PullRequest): number {
+  /* Live list payloads provide an aggregate count without a full timeline. */
+  if (pr.commentCount !== undefined) return pr.commentCount;
   return pr.comments.filter(
     (item) => item.type === 'comment' || item.type === 'review',
   ).length;
@@ -71,8 +73,9 @@ function readState(value: string | null): PRState {
 /* ------------------------------------------------------------------ */
 
 export function PullRequestsView({ repoId }: PullRequestsViewProps) {
-  const { pulls, route, navigate } = useApp();
-  const repo = getRepoById(repoId);
+  const { pulls, route, navigate, getRepo, capabilities } = useApp();
+  const repo = getRepo ? getRepo(repoId) : getRepoById(repoId);
+  const canCreatePullRequest = capabilities?.createPullRequest !== false;
   const skeleton = useListSkeleton(repoId);
 
   const [search, setSearch] = useState('');
@@ -270,10 +273,12 @@ export function PullRequestsView({ repoId }: PullRequestsViewProps) {
             .
           </p>
         </div>
-        <Button variant="primary" onClick={() => setNewPrOpen(true)}>
-          <GitPullRequest />
-          New pull request
-        </Button>
+        {canCreatePullRequest && (
+          <Button variant="primary" onClick={() => setNewPrOpen(true)}>
+            <GitPullRequest />
+            New pull request
+          </Button>
+        )}
       </header>
 
       <div className="pr-list__panel">
@@ -482,9 +487,11 @@ export function PullRequestsView({ repoId }: PullRequestsViewProps) {
             title="No pull requests yet"
             body={`Pull requests are where changes to ${repo.name} are reviewed before they land in ${repo.defaultBranch}. Open one from a branch to get started.`}
             actions={
-              <Button variant="primary" onClick={() => setNewPrOpen(true)}>
-                <GitPullRequest /> New pull request
-              </Button>
+              canCreatePullRequest ? (
+                <Button variant="primary" onClick={() => setNewPrOpen(true)}>
+                  <GitPullRequest /> New pull request
+                </Button>
+              ) : undefined
             }
           />
         </div>
@@ -597,11 +604,13 @@ export function PullRequestsView({ repoId }: PullRequestsViewProps) {
         </div>
       )}
 
-      <NewPullRequestModal
-        open={newPrOpen}
-        onClose={() => setNewPrOpen(false)}
-        repo={repo}
-      />
+      {canCreatePullRequest && (
+        <NewPullRequestModal
+          open={newPrOpen}
+          onClose={() => setNewPrOpen(false)}
+          repo={repo}
+        />
+      )}
     </div>
   );
 }

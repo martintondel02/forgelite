@@ -20,9 +20,7 @@ import {
   RelativeTime,
   UserLink,
 } from '../ui';
-import { useApp } from '../../app-context';
 import { label } from '../../data/labels';
-import { uid } from '../../lib/utils';
 import { CommentComposer } from './comment-composer';
 import { ReactionBar } from './reactions';
 import { usePR } from './context';
@@ -129,12 +127,12 @@ export function Conversation() {
   const {
     pr,
     currentUser,
-    addTimeline,
     closePr,
     toggleReaction,
     hasReacted,
+    submitComment,
+    capabilities,
   } = usePR();
-  const { pushToast } = useApp();
 
   const items = useMemo(
     () =>
@@ -174,20 +172,22 @@ export function Conversation() {
             <span className="text-sm text-tertiary">{item.reviewSummary}</span>
           ) : null}
         </div>
-        <footer className="pr-comment-card__foot">
-          <ReactionBar
-            reactions={item.reactions}
-            hasReacted={(emoji) => hasReacted(`${reactionKey}:${emoji}`)}
-            onToggle={(emoji) =>
-              toggleReaction({
-                key: `${reactionKey}:${emoji}`,
-                kind: 'timeline',
-                itemId: item.id,
-                emoji,
-              })
-            }
-          />
-        </footer>
+        {capabilities.reactions && (
+          <footer className="pr-comment-card__foot">
+            <ReactionBar
+              reactions={item.reactions}
+              hasReacted={(emoji) => hasReacted(`${reactionKey}:${emoji}`)}
+              onToggle={(emoji) =>
+                toggleReaction({
+                  key: `${reactionKey}:${emoji}`,
+                  kind: 'timeline',
+                  itemId: item.id,
+                  emoji,
+                })
+              }
+            />
+          </footer>
+        )}
       </article>
     );
   }
@@ -282,20 +282,7 @@ export function Conversation() {
               submitLabel="Comment"
               placeholder="Leave a comment"
               hint="Markdown is supported · Ctrl+Enter to submit"
-              onSubmit={(body) => {
-                addTimeline({
-                  id: uid('tl'),
-                  type: 'comment',
-                  author: currentUser.login,
-                  body,
-                  createdAt: new Date().toISOString(),
-                });
-                pushToast({
-                  title: 'Comment added',
-                  description: `Your comment is now on ${pr.title.length > 44 ? `${pr.title.slice(0, 44)}…` : pr.title}.`,
-                  variant: 'success',
-                });
-              }}
+              onSubmit={(body) => submitComment(body)}
               secondaryLabel="Close with comment"
               onSecondary={(body) => {
                 closePr(body);
@@ -307,7 +294,7 @@ export function Conversation() {
             <TimelineIcon item={{ id: '', type: pr.state === 'merged' ? 'merged' : 'closed', createdAt: '' } as TimelineItem} />
             <span>
               {pr.state === 'merged'
-                ? 'This pull request was merged and is locked to new comments in this prototype.'
+                ? 'This pull request was merged; new comments are locked.'
                 : 'This pull request was closed. Reopen it to comment.'}
             </span>
           </div>

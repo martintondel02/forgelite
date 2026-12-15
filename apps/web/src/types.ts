@@ -21,6 +21,8 @@ export interface User {
   /** Optional emoji/status. */
   status?: string;
   isBot?: boolean;
+  /** Forgejo avatar URL. Only set for live users; demo users render generated avatars. */
+  avatarUrl?: string;
 }
 
 export interface Org {
@@ -302,10 +304,14 @@ export interface PullRequest {
   comments: TimelineItem[];
   reviewThreads: ReviewThread[];
   checks: CheckRun[];
+  /** Live-mode aggregate counts that don't need a materialised timeline. */
+  commentCount?: number;
   diff: DiffFile[];
   commits: Commit[];
   mergeable: boolean;
   mergeableState?: string;
+  /** Live-mode server merge blockers, shown verbatim by the merge UI. */
+  mergeBlockers?: string[];
   reviewDecision?: ReviewDecision;
   linkedIssues?: number[];
   /** Files collapsed by default in the files-changed view. */

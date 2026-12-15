@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { AppCapabilities } from '../../app-context';
 import type {
   PullRequest,
   Repo,
@@ -7,6 +8,41 @@ import type {
   TimelineItem,
   User,
 } from '../../types';
+
+/**
+ * Live-mode control switches resolved from `AppContext.capabilities`.
+ * Undefined/absent capabilities in demo mode resolve to everything enabled.
+ */
+export interface PRCapabilities {
+  inlineComments: boolean;
+  rerunChecks: boolean;
+  editPullMetadata: boolean;
+  markReady: boolean;
+  reactions: boolean;
+  mergeCli: boolean;
+}
+
+export const DEFAULT_PR_CAPABILITIES: PRCapabilities = {
+  inlineComments: true,
+  rerunChecks: true,
+  editPullMetadata: true,
+  markReady: true,
+  reactions: true,
+  mergeCli: true,
+};
+
+export function resolvePRCapabilities(
+  capabilities?: AppCapabilities,
+): PRCapabilities {
+  return {
+    inlineComments: capabilities?.inlineComments !== false,
+    rerunChecks: capabilities?.rerunChecks !== false,
+    editPullMetadata: capabilities?.editPullMetadata !== false,
+    markReady: capabilities?.markReady !== false,
+    reactions: capabilities?.reactions !== false,
+    mergeCli: capabilities?.mergeCli !== false,
+  };
+}
 
 /** Review actions that change the pull request and persist through context. */
 export type ReviewVerdict = 'approve' | 'request_changes' | 'comment';
@@ -36,6 +72,10 @@ export interface PRContextValue {
   deleteThreadComment: (threadId: string, commentId: string) => void;
   toggleReaction: (input: ReactionToggle) => void;
   hasReacted: (key: string) => boolean;
+  /** Posts a general conversation comment (live: POST …/comments). */
+  submitComment: (body: string) => void;
+  /** Which prototype-only controls are backed by the current backend. */
+  capabilities: PRCapabilities;
   submitReview: (verdict: ReviewVerdict, body: string) => void;
   merge: (strategy: 'merge' | 'squash' | 'rebase', deleteBranch: boolean) => void;
   closePr: (comment?: string) => void;

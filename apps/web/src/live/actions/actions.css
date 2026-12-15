@@ -1,0 +1,357 @@
+/* ==================================================================
+   ForgeLite · live Actions read slice
+   Supplementary styles for `src/live/actions/`. Everything here layers on
+   top of the existing `ops-*` (Actions) and `live-*` (live shell) classes and
+   uses design-system tokens only, so both themes stay intact.
+   ================================================================== */
+
+.la-page {
+  padding-bottom: 40px;
+}
+
+.la-state-card {
+  width: 100%;
+  max-width: 560px;
+  margin: 28px auto 0;
+  padding: 36px 24px;
+}
+
+.la-refresh-banner {
+  margin-bottom: 14px;
+}
+
+.la-hint {
+  padding: 0 4px 20px;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+
+/* ---------------------------- Avatars ----------------------------- */
+
+.la-avatar {
+  position: relative;
+  overflow: hidden;
+}
+.la-avatar__image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* -------------------------- Empty guidance ------------------------ */
+
+.la-guidance {
+  padding: 6px 8px 2px;
+}
+.la-guidance .empty-state {
+  padding: 34px 20px 22px;
+}
+.la-guidance__checks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 0 20px 20px;
+  list-style: none;
+}
+.la-guidance__check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--surface-raised);
+  text-align: left;
+}
+.la-guidance__check > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.la-guidance__check strong {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 590;
+}
+.la-guidance__check span {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.la-guidance__check-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-tertiary);
+}
+.la-guidance__check-icon svg {
+  width: 13px;
+  height: 13px;
+}
+.la-guidance__foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 20px 22px;
+  color: var(--text-quaternary);
+  font-size: 10.5px;
+  text-align: center;
+}
+.la-guidance__foot svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+/* -------------------------- Result / pager ------------------------ */
+
+.la-result-bar {
+  margin-top: 12px;
+}
+.la-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.la-pager .btn {
+  height: 27px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+.la-pager__label {
+  min-width: 92px;
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  text-align: center;
+}
+
+/* ----------------------------- Job log ---------------------------- */
+
+.la-job__log {
+  margin-top: 4px;
+}
+
+.la-log {
+  position: relative;
+}
+.la-log__spinner {
+  width: 11px;
+  height: 11px;
+  border-width: 1.5px;
+}
+.la-log__flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  padding: 0 6px;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.la-log__flag svg {
+  width: 10px;
+  height: 10px;
+}
+.la-log__flag--live {
+  border-color: var(--success-border);
+  background: var(--success-soft);
+  color: var(--success);
+}
+.la-log__flag--live .status-dot {
+  width: 5px;
+  height: 5px;
+  box-shadow: none;
+}
+.la-log__flag--warning {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.la-log__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--warning-soft);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.la-log__notice svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  margin-top: 1px;
+  color: var(--warning);
+}
+
+.la-log__pre {
+  margin: 0;
+  min-height: 96px;
+  max-height: 360px;
+  padding: 9px 14px 12px;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 4;
+  color: var(--code-text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.68;
+  font-variant-ligatures: none;
+  scrollbar-width: thin;
+}
+.la-log__pre:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-border);
+}
+
+.la-log__caret {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent);
+  animation: laLogBlink 1.1s steps(2, start) infinite;
+}
+
+.la-log__jump {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-overlay);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 560;
+  box-shadow: var(--shadow-xs);
+  transition:
+    background-color 110ms ease,
+    color 110ms ease;
+}
+.la-log__jump:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.la-log__missing,
+.la-log__error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 150px;
+  padding: 24px 18px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.55;
+  text-align: center;
+  color: var(--text-tertiary);
+}
+.la-log__missing strong,
+.la-log__error strong {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.la-log__error {
+  background: var(--danger-soft);
+}
+.la-log__missing-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  color: var(--text-tertiary);
+}
+.la-log__missing-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.la-log__missing-icon--danger {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.la-log__error .btn {
+  margin-top: 4px;
+}
+
+@keyframes laLogBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+/* --------------------------- Responsive --------------------------- */
+
+@media (max-width: 900px) {
+  .ops-run__side .ops-run__actor,
+  .ops-run__side .ops-run__age {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .la-result-bar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .la-pager {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .ops-run {
+    grid-template-columns: 22px minmax(0, 1fr);
+    row-gap: 7px;
+  }
+  .ops-run__side {
+    grid-column: 2;
+    flex-wrap: wrap;
+    padding-left: 0;
+  }
+  .ops-job__runner,
+  .ops-job__steps-count {
+    display: none;
+  }
+  .la-log__pre {
+    max-height: 300px;
+  }
+}

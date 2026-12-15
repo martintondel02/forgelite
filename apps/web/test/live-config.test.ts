@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isLiveDashboardPath, isLiveServedPath } from '../src/live/config.ts';
+
+/**
+ * Route acceptance used by the OAuth `returnTo` clamp and deep-link handling.
+ * Node 24 native test runner; `config.ts` guards `import.meta.env` so it is
+ * importable outside Vite.
+ */
+
+test('dashboard paths are live-served', () => {
+  for (const path of ['/', '', '/dashboard', '/dashboard/', '/index.html']) {
+    assert.equal(isLiveDashboardPath(path), true, path);
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
+test('pull request list and detail tabs are live-served', () => {
+  for (const path of [
+    '/repos/nimbus-labs/nimbus/pulls',
+    '/repos/nimbus-labs/nimbus/pulls/',
+    '/repos/nimbus-labs/nimbus/pull/142',
+    '/repos/nimbus-labs/nimbus/pull/142/conversation',
+    '/repos/nimbus-labs/nimbus/pull/142/commits',
+    '/repos/nimbus-labs/nimbus/pull/142/checks',
+    '/repos/nimbus-labs/nimbus/pull/142/files',
+  ]) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
+test('actions list and run detail are live-served', () => {
+  for (const path of [
+    '/repos/nimbus-labs/nimbus/actions',
+    '/repos/nimbus-labs/nimbus/actions/',
+    '/repos/nimbus-labs/nimbus/actions/runs/1234',
+    '/repos/nimbus-labs/nimbus/actions/runs/abc-def',
+  ]) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
+test('unwired or malformed routes are not live-served', () => {
+  for (const path of [
+    '/repos/nimbus-labs/nimbus',
+    '/repos/nimbus-labs/nimbus/issues',
+    '/repos/nimbus-labs/nimbus/commit/deadbeef',
+    '/repos/nimbus-labs/nimbus/actions/runs',
+    '/repos/nimbus-labs/nimbus/actions/runs/12/logs',
+    '/repos/nimbus-labs/nimbus/pull/not-a-number',
+    '/admin',
+    '/settings/profile',
+  ]) {
+    assert.equal(isLiveServedPath(path), false, path);
+  }
+});

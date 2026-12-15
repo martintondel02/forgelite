@@ -163,7 +163,8 @@ export function FileDiffCard({
   onToggleViewed,
   registerRef,
 }: FileDiffCardProps) {
-  const { pr, currentUser, addThread } = usePR();
+  const { pr, currentUser, addThread, capabilities } = usePR();
+  const canComment = capabilities.inlineComments;
   const [composer, setComposer] = useState<InlineTarget | null>(null);
   const [revealedHunks, setRevealedHunks] = useState<Set<string>>(() => new Set());
 
@@ -202,12 +203,13 @@ export function FileDiffCard({
   const status = fileStatusMeta(file.status);
 
   function openLine(side: ReviewThread['side'], lineNumber: number | undefined, hunkHeader: string) {
-    if (lineNumber === undefined) return;
+    if (!canComment || lineNumber === undefined) return;
     if (!expanded) onToggleExpanded();
     setComposer({ kind: 'line', side, line: lineNumber, hunkHeader });
   }
 
   function openFileComposer() {
+    if (!canComment) return;
     if (!expanded) onToggleExpanded();
     setComposer({ kind: 'file' });
   }
@@ -332,32 +334,43 @@ export function FileDiffCard({
           rows.push(
             <div className={rowClasses} key={`line-${hunkIndex}-${lineIndex}`}>
               <span className="pr-line__gutter">
-                <button
-                  type="button"
-                  className="pr-line__add"
-                  aria-label={`Comment on ${side === 'new' ? 'new' : 'old'} line ${lineNumber ?? ''}`}
-                  data-tip="Add a line comment"
-                  onClick={() => openLine(side, lineNumber, hunk.header)}
-                >
-                  <Plus />
-                </button>
+                {canComment && (
+                  <button
+                    type="button"
+                    className="pr-line__add"
+                    aria-label={`Comment on ${side === 'new' ? 'new' : 'old'} line ${lineNumber ?? ''}`}
+                    data-tip="Add a line comment"
+                    onClick={() => openLine(side, lineNumber, hunk.header)}
+                  >
+                    <Plus />
+                  </button>
+                )}
               </span>
-              <button
-                type="button"
-                className="pr-line__num"
-                aria-label={`Select old line ${line.oldLine ?? ''}`}
-                onClick={() => openLine('old', line.oldLine, hunk.header)}
-              >
-                {line.oldLine ?? ''}
-              </button>
-              <button
-                type="button"
-                className="pr-line__num"
-                aria-label={`Select new line ${line.newLine ?? ''}`}
-                onClick={() => openLine('new', line.newLine, hunk.header)}
-              >
-                {line.newLine ?? ''}
-              </button>
+              {canComment ? (
+                <>
+                  <button
+                    type="button"
+                    className="pr-line__num"
+                    aria-label={`Select old line ${line.oldLine ?? ''}`}
+                    onClick={() => openLine('old', line.oldLine, hunk.header)}
+                  >
+                    {line.oldLine ?? ''}
+                  </button>
+                  <button
+                    type="button"
+                    className="pr-line__num"
+                    aria-label={`Select new line ${line.newLine ?? ''}`}
+                    onClick={() => openLine('new', line.newLine, hunk.header)}
+                  >
+                    {line.newLine ?? ''}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="pr-line__num">{line.oldLine ?? ''}</span>
+                  <span className="pr-line__num">{line.newLine ?? ''}</span>
+                </>
+              )}
               <code className="pr-line__code">
                 <span className="pr-line__marker">
                   {line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' '}
@@ -485,23 +498,29 @@ export function FileDiffCard({
             return (
               <div className={sideClass(line)}>
                 <span className="pr-line__gutter">
+                  {canComment && (
+                    <button
+                      type="button"
+                      className="pr-line__add"
+                      aria-label={`Comment on ${side === 'new' ? 'new' : 'old'} line ${lineNumber ?? ''}`}
+                      data-tip="Add a line comment"
+                      onClick={() => openLine(side, lineNumber, hunk.header)}
+                    >
+                      <Plus />
+                    </button>
+                  )}
+                </span>
+                {canComment ? (
                   <button
                     type="button"
-                    className="pr-line__add"
-                    aria-label={`Comment on ${side === 'new' ? 'new' : 'old'} line ${lineNumber ?? ''}`}
-                    data-tip="Add a line comment"
+                    className="pr-line__num"
                     onClick={() => openLine(side, lineNumber, hunk.header)}
                   >
-                    <Plus />
+                    {lineNumber ?? ''}
                   </button>
-                </span>
-                <button
-                  type="button"
-                  className="pr-line__num"
-                  onClick={() => openLine(side, lineNumber, hunk.header)}
-                >
-                  {lineNumber ?? ''}
-                </button>
+                ) : (
+                  <span className="pr-line__num">{lineNumber ?? ''}</span>
+                )}
                 <code className="pr-line__code">
                   <span className="pr-line__marker">
                     {line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' '}
@@ -599,13 +618,15 @@ export function FileDiffCard({
           <span className="pr-stat pr-stat--del">−{file.deletions}</span>
         </span>
         <div className="pr-file__actions">
-          <IconButton
-            label="Comment on this file"
-            tip="Comment on this file"
-            icon={MessageSquare}
-            size="sm"
-            onClick={openFileComposer}
-          />
+          {canComment && (
+            <IconButton
+              label="Comment on this file"
+              tip="Comment on this file"
+              icon={MessageSquare}
+              size="sm"
+              onClick={openFileComposer}
+            />
+          )}
           <label className="pr-viewed" title="Mark this file as reviewed">
             <input
               type="checkbox"
@@ -625,7 +646,7 @@ export function FileDiffCard({
               <ReviewThreadCard thread={thread} />
             </div>
           ))}
-          {composer?.kind === 'file' && (
+          {canComment && composer?.kind === 'file' && (
             <InlineComposer
               fileLevel
               onSubmit={submitComposer}

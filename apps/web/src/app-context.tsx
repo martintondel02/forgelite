@@ -17,6 +17,36 @@ import type {
 } from './types';
 
 /**
+ * Optional live-mode feature switches. In demo mode this is `undefined`, which
+ * means every prototype control is enabled; the live slice turns off controls
+ * that have no BFF endpoint yet instead of letting them pretend to persist.
+ */
+export interface AppCapabilities {
+  createPullRequest?: boolean;
+  inlineComments?: boolean;
+  rerunChecks?: boolean;
+  editPullMetadata?: boolean;
+  markReady?: boolean;
+  reactions?: boolean;
+  mergeCli?: boolean;
+}
+
+export type PullActionVerdict = 'approve' | 'request_changes' | 'comment';
+export type PullActionMergeStrategy = 'merge' | 'squash' | 'rebase';
+
+/** Persistence bridge the reused pull-request screens call in live mode. */
+export interface PullActions {
+  submitReview: (pr: PullRequest, verdict: PullActionVerdict, body: string) => Promise<void>;
+  merge: (
+    pr: PullRequest,
+    strategy: PullActionMergeStrategy,
+    deleteBranch: boolean,
+  ) => Promise<void>;
+  setState: (pr: PullRequest, state: 'open' | 'closed', comment?: string) => Promise<void>;
+  addComment: (pr: PullRequest, body: string) => Promise<void>;
+}
+
+/**
  * The single interaction contract shared by the shell and every feature
  * module. Feature views own their internals; the shell owns routing, theme,
  * notifications, and the mutable slices of mock data that need to survive
@@ -33,6 +63,13 @@ export interface AppContextValue {
 
   repos: Repo[];
   addRepo: (repo: Repo) => void;
+
+  /** Live-mode only: repository lookup that also finds API repositories. */
+  getRepo?: (repoId: string) => Repo | undefined;
+  /** Live-mode only: controls that aren't backed by an endpoint are hidden. */
+  capabilities?: AppCapabilities;
+  /** Live-mode only: server persistence for pull-request mutations. */
+  pullActions?: PullActions;
 
   theme: Theme;
   setTheme: (theme: Theme) => void;

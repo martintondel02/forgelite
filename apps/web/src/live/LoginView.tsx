@@ -12,7 +12,7 @@ import {
 import type { InstanceInfo } from '@forgelite/shared';
 import { Badge, Button, IconButton } from '../components/ui';
 import { API_ROUTES } from './api';
-import { isLiveDashboardPath } from './config';
+import { isLiveServedPath } from './config';
 import { forgejoVersionLabel, ForgeMark } from './identity';
 import type { LiveTheme } from './theme';
 
@@ -55,7 +55,7 @@ function clearAuthErrorParam(): void {
 /** Builds `GET /auth/login?returnTo=…` for a live-served, same-origin path. */
 function loginUrl(): string {
   const { pathname, search, hash } = window.location;
-  if (!isLiveDashboardPath(pathname)) return API_ROUTES.login;
+  if (!isLiveServedPath(pathname)) return API_ROUTES.login;
   if (pathname === '/' || pathname === '') return API_ROUTES.login;
   const returnTo = `${pathname}${search}${hash}`;
   return `${API_ROUTES.login}?returnTo=${encodeURIComponent(returnTo)}`;

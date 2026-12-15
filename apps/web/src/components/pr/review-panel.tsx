@@ -51,7 +51,7 @@ const MILESTONES = ['v0.5.0', 'v0.4.3', 'v0.4.2', 'v2.4.0', 'v2.3.0', 'Release 2
 /* ------------------------------------------------------------------ */
 
 function ReviewersCard() {
-  const { pr, currentUser, updatePr, addTimeline, openReview } = usePR();
+  const { pr, currentUser, updatePr, addTimeline, openReview, capabilities } = usePR();
   const { pushToast } = useApp();
   const decision = reviewDecisionMeta(pr.reviewDecision);
   const DecisionIcon = decision.icon;
@@ -99,7 +99,7 @@ function ReviewersCard() {
                       {entry.login === currentUser.login && ' (you)'}
                     </span>
                   </div>
-                  {entry.state === 'pending' && entry.login !== pr.author && (
+                  {capabilities.editPullMetadata && entry.state === 'pending' && entry.login !== pr.author && (
                     <button
                       type="button"
                       className="pr-reviewers__remove"
@@ -133,6 +133,7 @@ function ReviewersCard() {
         )}
       </div>
       <footer className="pr-side-card__foot">
+        {capabilities.editPullMetadata && (
         <Dropdown
           align="start"
           width={250}
@@ -179,6 +180,7 @@ function ReviewersCard() {
             ))
           )}
         </Dropdown>
+        )}
         {pr.state === 'open' ? (
           <Button
             size="sm"
@@ -203,8 +205,9 @@ function ReviewersCard() {
 /* ------------------------------------------------------------------ */
 
 function MetadataCard() {
-  const { pr, repo, currentUser, updatePr, addTimeline } = usePR();
+  const { pr, repo, currentUser, updatePr, addTimeline, capabilities } = usePR();
   const { pushToast } = useApp();
+  const canEdit = capabilities.editPullMetadata;
   const repoIssues = issues.filter((issue) => issue.repoId === repo.id);
   const availableIssues = repoIssues.filter(
     (issue) => !(pr.linkedIssues ?? []).includes(issue.number),
@@ -297,6 +300,7 @@ function MetadataCard() {
         <div className="pr-side__section">
           <div className="pr-side__section-head">
             <span className="pr-side__section-title">Assignees</span>
+            {canEdit && (
             <Dropdown
               align="end"
               width={232}
@@ -328,6 +332,7 @@ function MetadataCard() {
                 );
               })}
             </Dropdown>
+            )}
           </div>
           {pr.assignees.length === 0 ? (
             <p className="pr-side__empty">No one assigned</p>
@@ -336,14 +341,16 @@ function MetadataCard() {
               <div className="pr-side__person" key={login}>
                 <Avatar login={login} size="xs" />
                 <UserLink login={login} />
-                <button
-                  type="button"
-                  className="pr-side__person-remove"
-                  aria-label={`Unassign ${login}`}
-                  onClick={() => toggleAssignee(login)}
-                >
-                  <X />
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="pr-side__person-remove"
+                    aria-label={`Unassign ${login}`}
+                    onClick={() => toggleAssignee(login)}
+                  >
+                    <X />
+                  </button>
+                )}
               </div>
             ))
           )}
@@ -354,6 +361,7 @@ function MetadataCard() {
             <span className="pr-side__section-title">
               <Tag /> Labels
             </span>
+            {canEdit && (
             <Dropdown
               align="end"
               width={248}
@@ -389,6 +397,7 @@ function MetadataCard() {
                 );
               })}
             </Dropdown>
+            )}
           </div>
           {pr.labels.length === 0 ? (
             <p className="pr-side__empty">None yet</p>
@@ -401,6 +410,7 @@ function MetadataCard() {
           )}
         </div>
 
+        {canEdit && (
         <div className="pr-side__section">
           <div className="pr-side__section-head">
             <span className="pr-side__section-title">
@@ -459,6 +469,8 @@ function MetadataCard() {
           </div>
         </div>
 
+        )}
+        {canEdit && (
         <div className="pr-side__section">
           <div className="pr-side__section-head">
             <span className="pr-side__section-title">
@@ -548,6 +560,7 @@ function MetadataCard() {
             </ul>
           )}
         </div>
+        )}
       </div>
     </section>
   );
@@ -558,7 +571,8 @@ function MetadataCard() {
 /* ------------------------------------------------------------------ */
 
 function MergeBox() {
-  const { pr, currentUser, openMerge, openClose, reopenPr, markReady, navigateTab } = usePR();
+  const { pr, currentUser, openMerge, openClose, reopenPr, markReady, navigateTab, capabilities } =
+    usePR();
   const { pushToast } = useApp();
   const [strategy, setStrategyState] = useState<'merge' | 'squash' | 'rebase'>(
     () => strategyByPr.get(pr.id) ?? 'merge',
@@ -705,7 +719,7 @@ function MergeBox() {
         </ul>
       )}
 
-      {pr.draft && pr.author === currentUser.login && (
+      {capabilities.markReady && pr.draft && pr.author === currentUser.login && (
         <Button
           size="sm"
           variant="default"
@@ -763,10 +777,12 @@ function MergeBox() {
 
       <p className="pr-merge-box__description">{mergeStrategyDescription(strategy)}</p>
 
-      <div className="pr-merge-box__cli">
-        <code className="mono truncate">{cliCommand}</code>
-        <CopyButton value={cliCommand} label="Copy merge command" />
-      </div>
+      {capabilities.mergeCli && (
+        <div className="pr-merge-box__cli">
+          <code className="mono truncate">{cliCommand}</code>
+          <CopyButton value={cliCommand} label="Copy merge command" />
+        </div>
+      )}
 
       <div className="pr-merge-box__foot">
         <Button size="sm" variant="ghost" onClick={openClose}>

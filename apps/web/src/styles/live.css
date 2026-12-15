@@ -948,3 +948,55 @@
     padding: 32px 20px;
   }
 }
+
+/* ------------------------- Live pull-request slice ----------------- */
+.avatar__image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+
+.live-header__context {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 9.5px;
+}
+
+.live-readonly-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 11px;
+  border: 1px solid var(--warning-border);
+  border-radius: 8px;
+  background: var(--warning-soft);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+.live-readonly-note > svg {
+  width: 13px;
+  height: 13px;
+  margin-top: 1px;
+  flex: none;
+  color: var(--warning);
+}
+
+.live-state--wide {
+  width: 100%;
+  max-width: 680px;
+  margin: 24px auto 0;
+}
+
+@media (max-width: 760px) {
+  .live-header__context {
+    display: none;
+  }
+}

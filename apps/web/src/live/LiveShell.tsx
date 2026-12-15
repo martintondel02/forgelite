@@ -1,13 +1,24 @@
+import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Construction, FolderGit2 } from 'lucide-react';
-import type { InstanceInfo } from '@forgelite/shared';
+import type { Route } from '../types';
 import { Button, EmptyState, Kbd } from '../components/ui';
+import { parseRoute } from '../lib/router';
+import { LiveActionsView } from './actions/actions-view';
 import { LiveDashboard } from './LiveDashboard';
 import { LiveHeader } from './LiveHeader';
-import { useLiveSession } from './session';
+import { LivePullWorkspace } from './LivePullWorkspace';
 import { isLiveDashboardPath } from './config';
 import { forgejoVersionLabel } from './identity';
+import { useLiveSession } from './session';
 import type { LiveTheme } from './theme';
 
+/**
+ * Live shell: sticky live header, footer and route switch.
+ *
+ * Routes wired in this phase: the dashboard, the repository pull-request list
+ * and detail tabs, and the Actions run list/detail. Everything else stays an
+ * honest "not wired yet" screen; the original demo build is unaffected.
+ */
 export function LiveShell({
   theme,
   onToggleTheme,
@@ -19,8 +30,82 @@ export function LiveShell({
   const user = session.user;
   const instance = session.instance;
 
-  /* Boot guarantees an authenticated user before the shell renders. */
+  const [route, setRoute] = useState<Route>(() =>
+    parseRoute(window.location.pathname, window.location.search, window.location.hash),
+  );
+
+  useEffect(() => {
+    const sync = () =>
+      setRoute(parseRoute(window.location.pathname, window.location.search, window.location.hash));
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
+  }, []);
+
+  const navigate = useCallback(
+    (to: string, options: { replace?: boolean; keepScroll?: boolean } = {}) => {
+      if (!to.startsWith('/')) return;
+      if (options.replace) window.history.replaceState({}, '', to);
+      else window.history.pushState({}, '', to);
+      setRoute(
+        parseRoute(window.location.pathname, window.location.search, window.location.hash),
+      );
+      if (!options.keepScroll) window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    },
+    [],
+  );
+
+  /* Internal links (PR rows, tabs, activity items) navigate in-app. */
+  useEffect(() => {
+    function onClick(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      const anchor = (event.target as HTMLElement | null)?.closest?.('a');
+      if (!anchor || anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+      const href = anchor.getAttribute('href');
+      if (!href || !href.startsWith('/')) return;
+      event.preventDefault();
+      navigate(href);
+    }
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, [navigate]);
+
+  const title =
+    route.view === 'repo-pulls' && route.owner && route.repo
+      ? `${route.owner}/${route.repo} · Pull requests`
+      : route.view === 'repo-pull' && route.owner && route.repo
+        ? `${route.owner}/${route.repo} · #${route.prNumber ?? ''}`
+        : route.view === 'repo-actions' && route.owner && route.repo
+          ? `${route.owner}/${route.repo} · Actions`
+          : route.view === 'repo-run' && route.owner && route.repo
+            ? `${route.owner}/${route.repo} · Run #${route.runId ?? ''}`
+            : 'ForgeLite · Live';
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+
   if (!user) return null;
+
+  const isDashboard = route.view === 'home' || isLiveDashboardPath(window.location.pathname);
+  const isPullRoute = route.view === 'repo-pulls' || route.view === 'repo-pull';
+  const isActionsRoute = route.view === 'repo-actions' || route.view === 'repo-run';
+  const repoLabel =
+    (isPullRoute || isActionsRoute) && route.owner && route.repo
+      ? `${route.owner}/${route.repo}`
+      : undefined;
+  const contextLabel = repoLabel;
 
   return (
     <div className="app-shell live-shell">
@@ -31,6 +116,7 @@ export function LiveShell({
         onToggleTheme={onToggleTheme}
         onSignOut={session.signOut}
         signingOut={session.signingOut}
+        context={contextLabel}
       />
 
       {session.signOutError && (
@@ -48,8 +134,28 @@ export function LiveShell({
       )}
 
       <main className="app-main">
-        {isLiveDashboardPath(window.location.pathname) ? (
+        {isDashboard ? (
           <LiveDashboard user={user} instance={instance} />
+        ) : isPullRoute ? (
+          <LivePullWorkspace
+            route={route}
+            navigate={navigate}
+            theme={theme}
+            onToggleTheme={onToggleTheme}
+            user={user}
+          />
+        ) : isActionsRoute && repoLabel ? (
+          <LiveActionsView
+            owner={route.owner as string}
+            repo={route.repo as string}
+            runId={route.view === 'repo-run' ? route.runId : undefined}
+            runUrl={(run) => {
+              /* Navigate in-app; the component only full-page-assigns when a
+               * string URL is returned. Path matches the canonical run URL. */
+              navigate(`/repos/${repoLabel}/actions/runs/${run.id}`);
+            }}
+            onBackToRuns={() => navigate(`/repos/${repoLabel}/actions`)}
+          />
         ) : (
           <LiveUnavailable />
         )}
@@ -96,9 +202,9 @@ function LiveUnavailable() {
           title="This screen isn’t wired to the live API yet"
           body={
             <span>
-              The live build currently connects sign-in, the header and the dashboard. This
-              route will work once that surface is wired to the ForgeLite API — until then it
-              is only available in the default demo build.
+              The live build currently connects sign-in, the dashboard, pull requests and
+              Actions. This route will work once that surface is wired to the ForgeLite API —
+              until then it is only available in the default demo build.
             </span>
           }
           actions={

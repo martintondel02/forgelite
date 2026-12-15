@@ -16,8 +16,9 @@ npm run preview   -w @forgelite/web
 
 `VITE_LIVE_API` is unset → `src/App.tsx` renders `DemoApp` exactly as before:
 mock data, command palette, all views, both themes. No live code is loaded
-(the live slice lives in a lazy chunk). Nothing in `src/data/**` or the demo
-views was changed.
+(the live slice lives in a lazy chunk). The prototype views gained only
+**optional** live hooks: when `AppContext.capabilities`/`pullActions`/`getRepo`
+are absent, every control resolves to its original demo behaviour.
 
 ## Live mode
 
@@ -53,7 +54,17 @@ origin.
 | `GET /api/session` | Boot: user, admin flag, CSRF token, Forgejo instance info. Unauthenticated = `200 { authenticated: false }`. |
 | `GET /auth/login?returnTo=…` | Full-page redirect to Forgejo OAuth (identity handoff). |
 | `POST /auth/logout` | Destroy the server-side session, then reload. |
-| `GET /api/dashboard` | Live `DashboardResponse` (stats + activity) rendered on the dashboard. |
+| `GET /api/dashboard` | Live `DashboardResponse` (stats + activity). |
+| `GET /api/repos` | Live repository index (`RepoListResponse` → `RepoSummary[]`). |
+| `GET /api/repos/:owner/:repo/pulls?state=all` | PR list (`PullRequestListResponse`); fetched once per visit so all state-tab counts are real. |
+| `GET /api/repos/:owner/:repo/pulls/:number` | PR detail (`PullRequestDetail`). |
+| `POST …/pulls/:number/reviews` | Submit review (`CreatePullReviewRequest`). |
+| `POST …/pulls/:number/merge` | Merge (`MergePullRequestRequest`). |
+| `POST …/pulls/:number/comments` | Conversation comment (`CreatePullCommentRequest`). |
+| `PATCH …/pulls/:number` | Close/reopen (`{ state: 'open' | 'closed' }`). |
+| `GET /api/repos/:owner/:repo/actions/runs` | Actions run list (`limit`/`page`/`status`). |
+| `GET /api/repos/:owner/:repo/actions/runs/:runId` | Run detail: jobs, steps, status. |
+| `GET …/actions/runs/:runId/jobs/:jobId/logs` | Job/step log text (read-only). |
 
 `X-CSRF-Token` (cached in memory from the session response) is attached to
 mutations. A `403 csrf_invalid` triggers one session refresh and a single
@@ -64,8 +75,8 @@ retry. Every failure is normalised to `ApiError` (`status`, `code`, `message`,
 
 A `401` from any API call other than the `GET /api/session` probe dispatches a
 `forgelite:session-expired` event on `window`. `LiveSessionProvider` listens,
-re-reads the session once and renders the sign-in screen; the dashboard drops
-its stale snapshot and shows its error state instead of a refresh banner. A
+re-reads the session once and renders the sign-in screen; dashboards/lists drop
+their stale snapshot and show their error state instead of a refresh banner. A
 ref guard allows only one automatic re-check per expiry, so a server that
 keeps returning 401 cannot cause a reload loop. Re-arming happens only after
 the session re-check confirms the user is signed out (a new sign-in is a full
@@ -79,43 +90,114 @@ page load). The sign-out flow also walks `POST /auth/logout` →
   existing design tokens, with the Forgejo/self-hosted explanation, instance
   version and OAuth `auth_error` codes surfaced.
 - **Header** — real avatar (Forgejo URL with generated-initials fallback),
-  display name, site-admin badge, Forgejo version, theme toggle, sign-out.
+  display name, site-admin badge, Forgejo version, breadcrumb on repo routes,
+  theme toggle, sign-out.
 - **Dashboard** — four real stats, live activity feed with kind filters,
   session/instance side cards, `Updated …` freshness, manual refresh plus a
   gentle 60 s visible-tab refresh. Skeleton, retryable error and empty states.
+- **Routes** — `/` (dashboard), `/repos/:owner/:repo/pulls` (live list),
+  `/repos/:owner/:repo/pull/:number[/conversation|commits|checks|files]` (live
+  detail), `/repos/:owner/:repo/actions` (live run list) and
+  `/repos/:owner/:repo/actions/runs/:runId` (live run detail with job logs).
+  In-app links (`<a href="/...">`) navigate client-side; browser
+  back/forward work.
+- **Actions** — run list with paging/refresh/status filters and honest
+  empty/error states; run detail with dependency/job/step metadata, lazy job
+  logs with ANSI rendering and polling while a run is active. Read-only in
+  live mode (rerun/cancel/dispatch remain demo-only).
 - **Live indicator** — "Live" chips in the header, dashboard eyebrow and
   footer. There are no fixture fallbacks in live mode: if the API is down the
   surface says so instead of showing demo numbers.
-- **Unwired routes** — any non-dashboard path shows an honest "not wired to the
-  live API yet" screen instead of demo content.
+- **Unwired routes** — repository code, issues, settings and admin still show
+  an honest "not wired to the live API yet" screen.
+
+## Live pull requests (phase 1)
+
+The existing prototype PR screens are reused unchanged in layout/interaction,
+with a live adapter and persistence bridge:
+
+- `src/live/pr-adapter.ts` maps `@forgelite/shared` transport DTOs
+  (`PullRequestSummary/Detail`, `RepoSummary`, `PullActor`, commits, diff hunks,
+  checks, timeline, reviews) onto the prototype view models (`Repo`,
+  `PullRequest`, `TimelineItem`, `DiffFile`, `CheckRun`, …). It is pure and
+  unit-tested.
+- `src/live/pulls-api.ts` is the typed endpoint client built on the shared
+  same-origin `apiRequest`.
+- `src/live/LivePullWorkspace.tsx` provides an `AppContext` backed by BFF data
+  (repositories, PR list/detail store, route/navigate, toasts) and the
+  `pullActions` bridge:
+  - **persisted**: submit review (approve / request changes / comment),
+    merge (merge / squash / rebase, optional branch delete), close (with
+    optional comment) and reopen, conversation comments;
+  - after every mutation the detail is re-fetched from the BFF and the cached
+    PR replaced with server truth; failures surface as danger toasts.
+- **Capabilities keep unbacked controls honest.** Live mode hides prototype
+  controls without an endpoint instead of pretending to persist: PR creation,
+  reviewer/assignee/label/milestone/linked-issue editing, "ready for review",
+  check re-runs, reactions, the `forge pr merge` CLI hint and inline review
+  thread creation/resolution. The Files changed tab shows a small
+  "inline comments aren't wired yet — this diff is read-only" note. Real
+  conversation comments and review summaries are still saved.
+- Real Forgejo actors (author, reviewers, timeline authors, session user) are
+  registered in the existing user directory, so prototype `Avatar`/`UserLink`
+  render real names and avatar URLs (with generated fallbacks).
+- Loading: list/detail skeletons while the BFF responds; errors are retryable
+  route states; empty PR list / no-checks / no-files states come from the
+  existing prototype components. PR list state tabs, search, author/label
+  filters, sorting and the j/k + Enter + `/` keyboard model are unchanged.
 
 ## Source map
 
 ```
 src/live/
-  config.ts        VITE_LIVE_API flag
-  api.ts           typed same-origin client, ApiError, CSRF, endpoints
+  config.ts        VITE_LIVE_API flag + live-served route matchers
+  api.ts           typed same-origin client, ApiError, CSRF, apiRequest
+  pulls-api.ts     GET repos/pulls/detail + review/merge/comment/state mutations
+  pr-adapter.ts    @forgelite/shared DTOs → prototype view models (pure)
+  names.ts         initials/hue helpers
   useLiveQuery.ts  minimal fetch/abort/retry state primitive
   theme.ts         shared theme storage + Shift+D (matches demo)
-  session.tsx      LiveSessionProvider / useLiveSession (boot + sign-out)
+  session.tsx      LiveSessionProvider / useLiveSession (boot + sign-out + 401)
   identity.tsx     Forgejo avatar/initials, brand mark, version label
   LoginView.tsx    sign-in handoff screen
-  LiveHeader.tsx   real user/admin/sign-out header
-  LiveShell.tsx    shell + footer + unwired-route fallback
+  LiveHeader.tsx   real user/admin/sign-out header (+ repo breadcrumb)
+  LiveShell.tsx    shell, routing, internal-link handling, footer
   LiveDashboard.tsx live dashboard, skeleton/error/empty states
+  LivePullWorkspace.tsx live AppContext + pull-request data/actions
+  actions/        live Actions read surface (run list, run detail, job logs,
+                  ANSI/format helpers) with injectable in-app navigation
   LiveRoot.tsx     live root: boot states → login → shell
 src/styles/live.css  live-only styles; reuses global tokens
 ```
 
 `src/App.tsx` only gains the flag branch (`LiveRoot` is `React.lazy`); the demo
-`App` body was renamed to `DemoApp` and is otherwise untouched.
+`App` body was renamed to `DemoApp`. Prototype additions are additive and
+demo-defaulted: optional `getRepo`/`capabilities`/`pullActions` on
+`AppContext`, optional `commentCount`/`mergeBlockers`/`User.avatarUrl` fields,
+and capability checks that default to enabled.
+
+## Tests
+
+`apps/web/test/*.test.ts` run with Node 24's native test runner (no added
+dependencies):
+
+```bash
+npm test -w @forgelite/web
+```
+
+Coverage: logout fallback chain, session-expiry event discipline (401 probe
+silent, API 401 emits once), `fetchRepos` envelope unwrapping, PR list/detail
+URLs and encoded owner/repo, review/merge/comment/PATCH method + body + CSRF
+header, and the DTO→prototype adapter (timeline order, comment counts, merge
+blockers, diff/commit/check mapping, user-directory registration).
 
 ## Remaining parity work
 
-The live slice intentionally stops at session + dashboard. Still demo-only:
-repository/code, pull requests/review, issues, Actions/logs, settings and
-instance admin. The next frontend steps are router-level data loading with the
-BFF contracts in `@forgelite/shared`, `GET /api/repos/...`, PR/diff and Actions
-endpoints as they land, SSE for logs/notifications, and eventually replacing
-`useLiveQuery` with TanStack Query plus an OpenAPI-generated client (see
-`docs/FORGELITE_PRODUCTION_SPEC.md` §5.9).
+Live: session, dashboard, PR list/detail, review, merge, close/reopen,
+conversation comments, and the Actions run list/run detail/job logs (read-only:
+no dispatch, re-run or cancel yet). Still demo-only: repository/code, issues,
+settings and instance admin. Next steps: PR creation, reviewer/metadata
+editing, inline threads once the BFF exposes them, Actions mutations, Forgejo
+web-URL routing for commit/issue links, SSE for logs/notifications, and
+eventually replacing `useLiveQuery` with TanStack Query plus an
+OpenAPI-generated client (see `docs/FORGELITE_PRODUCTION_SPEC.md` §5.9).

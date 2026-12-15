@@ -190,6 +190,22 @@ export interface MergeBlocker {
 
 export function prBlockers(pr: PullRequest): MergeBlocker[] {
   if (pr.state !== 'open') return [];
+  /*
+   * Live detail payloads carry the server's mergeability verdict. When present
+   * it replaces the prototype's local derivation so the merge box cannot claim
+   * a PR is ready when Forgejo says otherwise (and vice versa).
+   */
+  if (pr.mergeBlockers !== undefined) {
+    if (pr.mergeBlockers.length > 0) {
+      return pr.mergeBlockers.map((text, index) => ({
+        id: `server-blocker-${index}`,
+        text,
+      }));
+    }
+    return pr.mergeable
+      ? []
+      : [{ id: 'server-blocked', text: 'This pull request cannot be merged right now.' }];
+  }
   const blockers: MergeBlocker[] = [];
 
   if (pr.draft) {

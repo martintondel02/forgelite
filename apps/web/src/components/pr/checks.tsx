@@ -21,7 +21,7 @@ import {
 } from './meta';
 
 function CheckRow({ check }: { check: CheckRun }) {
-  const { rerunChecks, rerunning } = usePR();
+  const { rerunChecks, rerunning, capabilities } = usePR();
   const [open, setOpen] = useState(false);
   const isRunning = rerunning.has(check.id) || check.status === 'in_progress';
   const failed =
@@ -76,13 +76,15 @@ function CheckRow({ check }: { check: CheckRun }) {
             <a
               className="pr-check__details"
               href={check.detailsUrl}
-              data-internal
+              target={/^https?:\/\//i.test(check.detailsUrl) ? '_blank' : undefined}
+              rel={/^https?:\/\//i.test(check.detailsUrl) ? 'noreferrer noopener' : undefined}
+              data-internal={/^https?:\/\//i.test(check.detailsUrl) ? undefined : true}
               aria-label={`View the workflow run for ${check.name}`}
             >
               Details <ExternalLink />
             </a>
           )}
-          {failed && (
+          {failed && capabilities.rerunChecks && (
             <Button
               size="sm"
               variant="ghost"
@@ -122,7 +124,7 @@ function CheckRow({ check }: { check: CheckRun }) {
 }
 
 export function ChecksTab() {
-  const { pr, rerunChecks, rerunning } = usePR();
+  const { pr, rerunChecks, rerunning, capabilities } = usePR();
   const summary = checksSummary(pr.checks);
   const SummaryIcon = checksSummaryIcon(summary.tone);
 
@@ -169,7 +171,7 @@ export function ChecksTab() {
             {summary.skipped > 0 && <span className="text-tertiary">{summary.skipped} skipped</span>}
           </div>
         </div>
-        {summary.failed > 0 && (
+        {capabilities.rerunChecks && summary.failed > 0 && (
           <Button
             onClick={() => rerunChecks()}
             disabled={rerunning.size > 0}
@@ -200,8 +202,10 @@ export function ChecksTab() {
         <CheckIcon className="text-tertiary" />
         <span className="text-xs text-tertiary">
           Checks run against <span className="hash">{pr.headSha.slice(0, 7)}</span> on{' '}
-          <span className="mono">{pr.headRef}</span>. Re-running a check updates this list in
-          place.
+          <span className="mono">{pr.headRef}</span>.{' '}
+          {capabilities.rerunChecks
+            ? 'Re-running a check updates this list in place.'
+            : 'Re-running checks from ForgeLite is not wired to the live API yet.'}
         </span>
       </div>
     </div>

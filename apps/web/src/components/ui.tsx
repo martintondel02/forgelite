@@ -83,10 +83,12 @@ export function Avatar({
   title,
 }: AvatarProps) {
   const known = getUser(login);
+  const [imageFailed, setImageFailed] = useState(false);
   const label = name ?? known.name ?? login;
   const shown = initials ?? known.initials ?? login.slice(0, 2).toUpperCase();
   const actualHue = hue ?? known.hue ?? 210;
   const bot = isBot ?? known.isBot ?? false;
+  const avatarUrl = known.avatarUrl;
   return (
     <span
       className={cn(
@@ -100,7 +102,21 @@ export function Avatar({
       title={title ?? label}
       aria-hidden="true"
     >
-      {bot ? <BotGlyph /> : shown}
+      {avatarUrl && !bot && !imageFailed ? (
+        <img
+          className="avatar__image"
+          src={avatarUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setImageFailed(true)}
+        />
+      ) : bot ? (
+        <BotGlyph />
+      ) : (
+        shown
+      )}
       {presence && <span className="avatar-status" />}
     </span>
   );

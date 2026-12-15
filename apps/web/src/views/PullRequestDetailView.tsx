@@ -29,6 +29,7 @@ import {
 } from '../components/ui';
 import {
   PRContext,
+  resolvePRCapabilities,
   type PRContextValue,
   type ReactionToggle,
   type ReviewVerdict,
@@ -70,7 +71,7 @@ function useDetailSkeleton(key: string) {
   return loading;
 }
 
-function DetailSkeleton() {
+export function DetailSkeleton() {
   return (
     <div className="page-wrap pr-detail">
       <div className="pr-detail__skeleton">
@@ -147,7 +148,9 @@ function PRDetailScreen({
   repo: Repo;
   tab: PullRequestDetailViewProps['tab'];
 }) {
-  const { pulls, setPulls, currentUser, pushToast, navigate } = useApp();
+  const { setPulls, currentUser, pushToast, navigate, capabilities: appCapabilities, pullActions } =
+    useApp();
+  const capabilities = resolvePRCapabilities(appCapabilities);
   const skeleton = useDetailSkeleton(pr.id);
 
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -371,6 +374,11 @@ function PRDetailScreen({
         };
       });
       setDraftThreadIds([]);
+      if (pullActions) {
+        /* Persisted by the live workspace; it refreshes the detail on settle. */
+        void pullActions.submitReview(pr, verdict, body);
+        return;
+      }
       pushToast({
         title:
           verdict === 'approve'
@@ -385,7 +393,7 @@ function PRDetailScreen({
         variant: verdict === 'approve' ? 'success' : verdict === 'request_changes' ? 'danger' : 'info',
       });
     },
-    [updatePr, currentUser.login, pushToast],
+    [updatePr, currentUser.login, pushToast, pullActions, pr],
   );
 
   const merge = useCallback(
@@ -415,6 +423,10 @@ function PRDetailScreen({
         };
       });
       navigate(prPath(repo.owner, repo.name, pr.number, 'conversation'));
+      if (pullActions) {
+        void pullActions.merge(pr, strategy, deleteBranch);
+        return;
+      }
       pushToast({
         title: `Pull request #${pr.number} merged`,
         description: `${mergeStrategyLabel(strategy)}${deleteBranch ? ` · ${pr.headRef} deleted` : ''}`,
@@ -425,7 +437,18 @@ function PRDetailScreen({
         },
       });
     },
-    [updatePr, currentUser.login, navigate, repo.owner, repo.name, pr.number, pr.headRef, pushToast],
+    [
+      updatePr,
+      currentUser.login,
+      navigate,
+      repo.owner,
+      repo.name,
+      pr.number,
+      pr.headRef,
+      pushToast,
+      pullActions,
+      pr,
+    ],
   );
 
   const closePr = useCallback(
@@ -459,13 +482,17 @@ function PRDetailScreen({
           updatedAt: now,
         };
       });
+      if (pullActions) {
+        void pullActions.setState(pr, 'closed', comment);
+        return;
+      }
       pushToast({
         title: `Pull request #${pr.number} closed`,
         description: 'You can reopen it at any time from the pull request header.',
         variant: 'info',
       });
     },
-    [updatePr, currentUser.login, pr.number, pushToast],
+    [updatePr, currentUser.login, pr.number, pushToast, pullActions, pr],
   );
 
   const reopenPr = useCallback(() => {
@@ -489,10 +516,15 @@ function PRDetailScreen({
         updatedAt: now,
       };
     });
+    if (pullActions) {
+      void pullActions.setState(pr, 'open');
+      return;
+    }
     pushToast({ title: `Pull request #${pr.number} reopened`, variant: 'success' });
-  }, [updatePr, currentUser.login, pr.number, pushToast]);
+  }, [updatePr, currentUser.login, pr.number, pushToast, pullActions, pr]);
 
   const markReady = useCallback(() => {
+    if (!capabilities.markReady) return;
     updatePr((current) => {
       const now = new Date().toISOString();
       return {
@@ -518,10 +550,11 @@ function PRDetailScreen({
       description: 'Reviewers can now approve it.',
       variant: 'success',
     });
-  }, [updatePr, currentUser.login, pushToast]);
+  }, [updatePr, currentUser.login, pushToast, capabilities.markReady]);
 
   const rerunChecks = useCallback(
     (ids?: string[]) => {
+      if (!capabilities.rerunChecks) return;
       const targets =
         ids ??
         pr.checks
@@ -589,7 +622,29 @@ function PRDetailScreen({
       }, 1900);
       timers.current.push(timer);
     },
-    [pr, updatePr, pushToast],
+    [pr, updatePr, pushToast, capabilities.rerunChecks],
+  );
+
+  const submitComment = useCallback(
+    (body: string) => {
+      if (pullActions) {
+        void pullActions.addComment(pr, body);
+        return;
+      }
+      addTimeline({
+        id: uid('tl'),
+        type: 'comment',
+        author: currentUser.login,
+        body,
+        createdAt: new Date().toISOString(),
+      });
+      pushToast({
+        title: 'Comment added',
+        description: `Your comment is now on ${pr.title.length > 44 ? `${pr.title.slice(0, 44)}…` : pr.title}.`,
+        variant: 'success',
+      });
+    },
+    [pullActions, pr, addTimeline, currentUser.login, pushToast],
   );
 
   const navigateTab = useCallback(
@@ -624,6 +679,8 @@ function PRDetailScreen({
     deleteThreadComment,
     toggleReaction,
     hasReacted,
+    submitComment,
+    capabilities,
     submitReview,
     merge,
     closePr,
@@ -700,7 +757,7 @@ function PRDetailScreen({
               <MessageSquare />
               Comment
             </Button>
-            {pr.state === 'open' && pr.draft && (
+            {pr.state === 'open' && pr.draft && capabilities.markReady && (
               <Button size="sm" variant="primary" onClick={markReady}>
                 <GitPullRequestDraft />
                 Ready for review
@@ -806,8 +863,8 @@ function PRDetailScreen({
 /* ------------------------------------------------------------------ */
 
 export function PullRequestDetailView({ repoId, number, tab }: PullRequestDetailViewProps) {
-  const { pulls, navigate } = useApp();
-  const repo = getRepoById(repoId);
+  const { pulls, navigate, getRepo } = useApp();
+  const repo = getRepo ? getRepo(repoId) : getRepoById(repoId);
   const pr = pulls.find((entry) => entry.repoId === repoId && entry.number === number);
 
   if (!repo) {

@@ -118,8 +118,24 @@ export const userByLogin = Object.fromEntries(
   users.map((user) => [user.login, user]),
 ) as Record<string, User>;
 
+/**
+ * Live-mode user directory. The demo cast above stays untouched; the live
+ * slice registers real Forgejo actors here so the reused prototype components
+ * (avatars, UserLink, author/timeline names) resolve real names and avatars.
+ */
+const liveUsers = new Map<string, User>();
+
+export function registerLiveUsers(entries: User[]): void {
+  for (const entry of entries) liveUsers.set(entry.login, entry);
+}
+
+export function clearLiveUsers(): void {
+  liveUsers.clear();
+}
+
 export function user(login: string): User {
   return (
+    liveUsers.get(login) ??
     userByLogin[login] ?? {
       login,
       name: login.replace(/[-_]/g, ' '),

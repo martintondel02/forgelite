@@ -299,18 +299,27 @@ function LiveSliceCard() {
         <span className="live-side-card__tag">This build</span>
       </div>
       <p className="live-side-card__note">
-        Sign-in, session, header and this dashboard read from the ForgeLite API. Repository,
-        pull request, issue and Actions screens are still only available in the default demo
-        build.
+        Sign-in, session, header, this dashboard, pull requests (list, conversation, commits,
+        checks, files, review, merge and close/reopen) and Actions (run list, run detail and
+        job logs) read from the ForgeLite API. Repository, issue, settings and admin screens
+        are still demo-only.
       </p>
       <div className="live-detail-rows">
         <div>
-          <span>Session</span>
+          <span>Session · dashboard</span>
           <span className="live-detail-rows__live">live</span>
         </div>
         <div>
-          <span>Dashboard</span>
+          <span>Pull requests</span>
           <span className="live-detail-rows__live">live</span>
+        </div>
+        <div>
+          <span>Actions runs · logs</span>
+          <span className="live-detail-rows__live">live</span>
+        </div>
+        <div>
+          <span>Inline diff comments</span>
+          <span className="live-detail-rows__demo">read-only</span>
         </div>
         <div>
           <span>Other surfaces</span>

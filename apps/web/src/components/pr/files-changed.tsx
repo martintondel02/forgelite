@@ -5,6 +5,7 @@ import {
   Columns2,
   FoldVertical,
   GitPullRequest,
+  Info,
   ListFilter,
   Rows3,
   UnfoldVertical,
@@ -59,7 +60,7 @@ function fileSummary(file: DiffFile): { added: number; deleted: number } {
 }
 
 export function FilesChanged() {
-  const { pr, navigateTab } = usePR();
+  const { pr, navigateTab, capabilities } = usePR();
   const initial = loadPrefs(pr);
   const [mode, setMode] = useState<'unified' | 'split'>(initial.mode);
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(initial.ignoreWhitespace);
@@ -144,6 +145,15 @@ export function FilesChanged() {
 
   return (
     <div className="pr-files">
+      {!capabilities.inlineComments && (
+        <div className="live-readonly-note" role="status">
+          <Info />
+          <span>
+            Inline review comments aren&apos;t wired to the live API yet — this diff is
+            read-only. Conversation comments and review summaries are still saved.
+          </span>
+        </div>
+      )}
       <div className="pr-files__toolbar">
         <div className="pr-files__summary">
           <span className="pr-files__count">
