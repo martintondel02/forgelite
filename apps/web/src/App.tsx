@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppContext, type AppContextValue } from './app-context';
 import type {
   FileOverride,
@@ -45,6 +45,27 @@ import { RepoSettingsView } from './views/RepoSettingsView';
 import { UserSettingsView } from './views/UserSettingsView';
 import { AdminView } from './views/AdminView';
 import './styles/polish.css';
+import { LIVE_API_ENABLED } from './live/config';
+
+const LiveRoot = lazy(() =>
+  import('./live/LiveRoot').then((module) => ({ default: module.LiveRoot })),
+);
+
+/**
+ * ForgeLite entry point.
+ *
+ * - Default build: the original, fully interactive prototype (`DemoApp`).
+ * - `VITE_LIVE_API=true`: the opt-in live production app. It is code-split so
+ *   the prototype bundle is untouched unless the flag is on.
+ */
+export function App() {
+  if (!LIVE_API_ENABLED) return <DemoApp />;
+  return (
+    <Suspense fallback={<div style={{ minHeight: '100vh' }} aria-busy="true" />}>
+      <LiveRoot />
+    </Suspense>
+  );
+}
 
 const THEME_STORAGE_KEY = 'forgelite-theme';
 const MAX_TOASTS = 3;
@@ -63,7 +84,7 @@ function currentRoute(): Route {
   return parseRoute(window.location.pathname, window.location.search, window.location.hash);
 }
 
-export function App() {
+function DemoApp() {
   const [theme, setThemeState] = useState<Theme>(initialTheme);
   const [activeOrgLogin, setActiveOrgLogin] = useState<string>(orgs[0].login);
   const [createdRepos, setCreatedRepos] = useState<Repo[]>([]);
