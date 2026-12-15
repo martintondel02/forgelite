@@ -246,7 +246,7 @@ services:
       args:
         # Production image runs the live SPA (not the demo/mock prototype).
         VITE_LIVE_API: "true"
-    image: ${OPENGIT_IMAGE:-opengit/web:0.6.0}
+    image: ${OPENGIT_IMAGE:-opengit/web:0.7.0}
     restart: unless-stopped
     init: true
     logging: *default-logging

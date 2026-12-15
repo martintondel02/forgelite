@@ -11,11 +11,11 @@ This page records what was actually exercised while building the foundation. It 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` (web, API, shared) | exit 0 |
-| `npm test` | 566 tests passed (272 API + 294 web; 3 opt-in live-Postgres tests skipped) |
+| `npm test` | 643 tests passed (324 API + 319 web; 3 opt-in live-Postgres tests skipped) |
 | `npm run build` | web + API build successfully; demo SPA is the default local build |
 | `VITE_LIVE_API=true npm run build -w @opengit/web` | live SPA builds; separate `LiveRoot-*.js` chunk |
 | `python3 deploy/scripts/validate-deployment.py` | 197 checks passed |
-| GitHub Actions CI (`main`) | success: typecheck, 272 API + 294 web tests, demo + live builds, production-image build/smoke, deployment validator |
+| GitHub Actions CI (`main`) | success: typecheck, 324 API + 319 web tests, demo + live builds, production-image build/smoke, deployment validator |
 | Podman production image build | success; live SPA hashed bundle + separate `LiveRoot-*.js` chunk; scoped prod dependencies |
 | Container runtime smoke | user `node` (UID 1000), `/api/health` 200 with upstream unavailable, SPA 200, JSON 404 for unknown API paths |
 
@@ -40,6 +40,7 @@ Verified end to end:
 11. **OpenGit rebrand (v0.6.0):** all product/package/deployment identifiers were renamed from ForgeLite; the live shell, demo, docs and real-Forgejo browser smoke were re-run after the rename (11/11 checks). Migration notes are in `docs/REBRAND.md`.
 12. A disposable real Forgejo 17.0.3 instance (SQLite, reverse-proxy API identity) plus the real live BFF and a mock OIDC issuer passed an 11/11 headless-browser smoke on 2026-12-15: dashboard data, code tree/blob deep links, command-palette file search, PR list/detail, issues + metadata editor, user profile, settings profile/tokens, admin overview and repository webhooks. The same pass found and fixed the SPA fallback bug that returned JSON 404s for dotted `/blob/**` deep links. A runner-backed Actions pass is still pending (runner binary/registration not part of this environment).
 13. **Real Forgejo OIDC login** (not the mock issuer) was exercised after the rebrand: discovery, JWKS, id_token signature/issuer/audience/nonce, Forgejo login + consent, callback, server-side session and the live dashboard all succeeded. This confirms the local/production Forgejo OAuth application path in `docs/runbooks/local-dev.md` and `deploy/README.md`.
+14. **Agents page (v0.7.0)** was tested against real Forgejo 17.0.3 and the real live BFF with real OIDC login: `/agents` rendered the catalog, repository and scope list; creating an agent token returned a 40-char PAT shown once and kept out of the prompt and Web Storage; the generated playbook contained the real repo/branch/AGit refspec/task commands and no token; a simulated shell agent using only the playbook workflow (credential-helper clone, commit trailer, AGit push with title/description, task POST/PATCH) opened a pull request via AGit (PR #5 on the first pass; later passes opened #6 and #7); Activity showed the completed task, timeline and a working pull-request link; a mock-BFF browser smoke additionally passed 47/47 checks (responsive, delete/restore, polling, own-task filter). The same pass found and fixed stale zero PR stats for AGit PRs (BFF now derives stats from the diff when upstream reports zero), and `/api/session` now warms the cached Forgejo version so the live shell shows the real version instead of "Version pending".
 
 ### Security hardening after independent audit
 
@@ -58,6 +59,8 @@ The disposable instance, browser-equivalent test script, secrets and test data w
 ## Not yet verified
 
 - Runner-backed Actions end-to-end: a real Forgejo Runner registering and executing a workflow, plus rerun/cancel/dispatch mutations.
+- Each vendor agent CLI (DeepSeek Harness, OpenCode, Claude Code, Codex) consuming the generated playbook; the workflow was verified with a simulated shell agent that executes the exact commands in the prompt.
+- Browser QA of `/agents` against a real Forgejo instance with the task store on PostgreSQL; the E2E used the in-memory store, and the Postgres store is covered by fake-pool SQL tests and the existing live-Postgres test pattern.
 - A full production Compose boot (Caddy ACME/TLS, DNS, firewall, SSH) on a real host; the configuration is statically validated and the production image is CI-smoke-tested.
 - Public-edge `X-WEBAUTH-*` spoofing from a genuinely external network; the trust boundary and Caddy header stripping are implemented and unit/static checked.
 - Native Forgejo thread resolve/edit APIs (the BFF overlay and delete+recreate remain until upstream APIs exist).

@@ -48,6 +48,7 @@ table in the runbook (the usual cause is a redirect URI or `127.0.0.1` vs
 - Actions: read-only runs, jobs and ANSI logs (a runner is needed to produce new runs).
 - Notifications inbox and command palette (repos, PRs, issues, people, repository files).
 - User profiles, account settings/PATs, repository webhooks and an admin overview.
+- **Agents** at `/agents`: create a Forgejo token, generate a reusable playbook for DeepSeek Harness / OpenCode / Claude Code / Codex, and follow reported agent tasks and pull requests. See [agent-setup.md](agent-setup.md).
 
 ## 3. Deploy for real
 
