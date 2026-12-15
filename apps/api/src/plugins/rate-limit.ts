@@ -117,7 +117,13 @@ export function registerApiRateLimit(app: FastifyInstance, config: Config): void
     if (isRead && !isApi) return
     if (API_RATE_LIMIT_SKIP_PATHS.has(pathname)) return
 
-    const session = getSession(request)
+    // Agent routes authenticate per request with a Bearer token and ignore
+    // session cookies; always key them by transport IP, never by a cookie
+    // login. (Mutations still share the 60/min default mutation cap.)
+    const isAgentTaskPath =
+      pathname === '/api/agent/tasks' ||
+      /^\/api\/agent\/tasks\/[A-Za-z0-9_-]+$/.test(pathname)
+    const session = isAgentTaskPath ? null : getSession(request)
     const key = session ? `login:${session.record.login}` : `ip:${request.ip}`
     const result = activeLimiter.check(key)
     reply.header('x-ratelimit-limit', String(activeLimiter.max))

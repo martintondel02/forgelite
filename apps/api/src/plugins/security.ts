@@ -15,7 +15,23 @@ import { getSession } from './session.js'
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const CSRF_HEADER = 'x-csrf-token'
 
-const CSRF_EXEMPT_PATHS = new Set<string>()
+/**
+ * Agent task routes authenticate with a Forgejo PAT in `Authorization: Bearer`
+ * and deliberately ignore session cookies (see routes/agents.ts). Coding
+ * agents have no browser session or CSRF token, so these — and only these —
+ * paths are exempt from the session + CSRF preHandler; each route enforces the
+ * Bearer token itself. `/api/agents/*` browser routes remain protected. The
+ * Origin and Sec-Fetch-Site checks above still run for agent mutations.
+ */
+function isAgentTaskPath(pathname: string): boolean {
+  // Match only one opaque id segment under the agent route so adjacent,
+  // encoded or dot-segment paths can never inherit the exemption. The route
+  // validates the exact `agt_` id shape and returns 400 for malformed ids.
+  return (
+    pathname === '/api/agent/tasks' ||
+    /^\/api\/agent\/tasks\/[A-Za-z0-9_-]+$/.test(pathname)
+  )
+}
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -56,7 +72,7 @@ export function registerSecurityHooks(
   app.addHook('preHandler', async (request: FastifyRequest) => {
     if (SAFE_METHODS.has(request.method)) return
     const pathname = (request.raw.url ?? request.url).split('?')[0] ?? ''
-    if (CSRF_EXEMPT_PATHS.has(pathname)) return
+    if (isAgentTaskPath(pathname)) return
 
     const session = getSession(request)
     if (!session) {

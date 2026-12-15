@@ -11,7 +11,7 @@ import { getSession } from '../plugins/session.js'
  */
 export function registerSessionRoutes(app: FastifyInstance, services: Services): void {
   app.get('/api/session', async (request) => {
-    const instance = services.instanceInfo()
+    const instance = await services.instanceInfoWithVersion()
     const session = getSession(request)
     if (!session) {
       const body: SessionResponse = { authenticated: false, instance }

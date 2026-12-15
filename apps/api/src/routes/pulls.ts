@@ -743,6 +743,17 @@ export async function loadPullDetail(
   const reviewers = deriveReviewers(raw, reviews)
   const reviewDecision = deriveReviewDecision(raw, reviews)
   const summary = toPullRequestSummary(raw, { reviewers, reviewDecision })
+  // Forgejo can report stale zero stats for AGit-created pull requests
+  // (`refs/for/<base>/<topic>`) even while the diff endpoint has the changes.
+  // When upstream claims zero changed files but the parsed diff is non-empty,
+  // the diff is authoritative; non-zero upstream stats are kept as-is because
+  // a truncated diff would otherwise undercount a large PR.
+  const rawChangedFiles = typeof raw.changed_files === 'number' ? raw.changed_files : 0
+  if (rawChangedFiles === 0 && files.length > 0) {
+    summary.changedFiles = files.length
+    summary.additions = files.reduce((total, file) => total + file.additions, 0)
+    summary.deletions = files.reduce((total, file) => total + file.deletions, 0)
+  }
   const mergeBlockers = deriveMergeBlockers(raw, checks, reviewDecision)
 
   const detail: PullRequestDetail = {

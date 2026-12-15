@@ -134,3 +134,4 @@ export type OpenGitUserProfile = {
 export * from './settings.js'
 export * from './webhooks.js'
 export * from './admin.js'
+export * from './agents.js'

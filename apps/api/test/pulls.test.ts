@@ -540,6 +540,35 @@ describe('GET pull detail', () => {
     await app.close()
   })
 
+  it('derives stats from the diff when Forgejo reports zero for an AGit pull request', async () => {
+    // AGit PRs can report changed_files/additions/deletions = 0 while the diff
+    // endpoint has the real changes. The BFF must not show an empty PR.
+    const zeroStatsPull = {
+      ...pullOpen,
+      additions: 0,
+      deletions: 0,
+      changed_files: 0,
+      head: { ...pullOpen.head, ref: 'refs/pull/7/head' },
+    }
+    const { app, config, store } = await buildTestApp(
+      detailRoutes({ pull: () => jsonResponse(zeroStatsPull) }),
+    )
+    const session = await createTestSession(config, store)
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/repos/acme/proj/pulls/7',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+
+    expect(response.statusCode).toBe(200)
+    const detail: PullRequestDetail = response.json()
+    expect(detail.files).toHaveLength(3)
+    expect(detail.changedFiles).toBe(3)
+    expect(detail.additions).toBe(4)
+    expect(detail.deletions).toBe(1)
+    await app.close()
+  })
+
   it('degrades checks to an empty list when the status API is unavailable', async () => {
     const { app, config, store } = await buildTestApp(
       detailRoutes({

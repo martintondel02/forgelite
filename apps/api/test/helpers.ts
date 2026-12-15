@@ -52,7 +52,8 @@ export interface FakeRoute {
   method: string
   /** Exact pathname or a predicate over the URL. */
   path: string | ((url: URL) => boolean)
-  respond: (url: URL) => Response | Promise<Response>
+  /** Receives the recorded call so handlers can assert on headers/body. */
+  respond: (url: URL, call: FakeCall) => Response | Promise<Response>
 }
 
 export interface FakeForgejo {
@@ -93,7 +94,8 @@ export function createFakeForgejo(routes: FakeRoute[]): FakeForgejo {
         : init?.body instanceof URLSearchParams
           ? init.body.toString()
           : null
-    calls.push({ url, method, headers, body })
+    const call: FakeCall = { url, method, headers, body }
+    calls.push(call)
 
     const route = routes.find((candidate) => {
       if (candidate.method !== method) return false
@@ -103,7 +105,7 @@ export function createFakeForgejo(routes: FakeRoute[]): FakeForgejo {
     if (!route) {
       throw new Error(`Unexpected upstream call: ${method} ${url.toString()}`)
     }
-    return route.respond(url)
+    return route.respond(url, call)
   }) as typeof fetch
 
   return { fetchImpl, calls }

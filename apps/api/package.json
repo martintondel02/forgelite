@@ -1,7 +1,7 @@
 {
   "name": "@opengit/api",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "description": "OpenGit BFF \u2014 Fastify 5 API gateway with OIDC id_token sessions and a Forgejo reverse-proxy client",
   "exports": {

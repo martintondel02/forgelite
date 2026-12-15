@@ -50,6 +50,23 @@ storage. Forgejo remains the source of truth for permissions.
   `GET /api/session` as `csrfToken` and must be sent as `X-CSRF-Token`.
   (Logout is deliberately CSRF-exempt because it only destroys the caller's
   own session; it is still Origin-checked.)
+- **Coding agents authenticate with a Forgejo personal access token, never a
+  browser session.** `/api/agent/tasks` reads `Authorization: Bearer <pat>`
+  (session cookies are ignored) and verifies the token live against Forgejo
+  `GET /api/v1/user` with `Authorization: token <pat>` on each cache miss. The
+  token must carry `read:user` for that check (`AGENT_TOKEN_SCOPES`, requested
+  by the Agents setup page, includes it). Positive results are cached for ~60 s
+  keyed only by the SHA-256 hash of the token; negatives are not cached;
+  malformed tokens make no upstream call; every failure fails closed as
+  `401 agent_unauthorized`. The raw token is never stored, logged, cached,
+  echoed in a response/error, or forwarded to any other Forgejo call.
+  `/api/agent/tasks` and `/api/agent/tasks/*` — and only those paths — are
+  exempt from the session + CSRF preHandler because agents have no session or
+  CSRF token; the routes enforce Bearer auth themselves and the Origin /
+  Sec-Fetch-Site checks still run. Browser routes under `/api/agents/*` remain
+  session + CSRF protected. The global rate limiter keys agent requests by
+  transport IP (never by a cookie login); agent mutations share the default
+  60/min mutation cap.
 - **Untrusted repository content is never active content on the app origin.**
   `GET …/raw` is download-only: it always sends
   `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`,
@@ -103,6 +120,11 @@ All routes are same-origin; errors use
 | PATCH | `/api/repos/:owner/:repo/issues/:number` | session + CSRF | `{ state: "open"\|"closed" }` → updated `IssueDetail` |
 | PATCH | `/api/notifications/threads/:id` | session + CSRF | `{ unread: boolean }` → `204`; updates Forgejo read state |
 | POST | `/api/notifications/read-all` | session + CSRF | `204`; marks every Forgejo notification read |
+| GET | `/api/agents/tasks?limit=` | session | `AgentTaskListResponse` — tasks for the session's own login, newest `updatedAt` first; `limit` clamped 1..100 (default 50); `no-store` |
+| DELETE | `/api/agents/tasks/:id` | session + CSRF | `204` — removes an own agent task; invalid id → `400 invalid_task_id`; missing/not owned → `404 task_not_found` |
+| GET | `/api/agent/tasks?limit=` | agent Bearer token | `AgentTaskListResponse` — tasks for the token's verified login; same limit clamp |
+| POST | `/api/agent/tasks` | agent Bearer token | `CreateAgentTaskRequest` → `201 AgentTask`; strict body; no/invalid token → `401 agent_unauthorized`; inaccessible repo → `404 repo_not_found` |
+| PATCH | `/api/agent/tasks/:id` | agent Bearer token | `UpdateAgentTaskRequest` → updated `AgentTask`; own task only (otherwise `404 task_not_found`); events capped at 50 |
 | GET | `/api/search?q=&limit=` | session | `SearchResponse` — repositories, pull requests, issues and people (file search deferred until an index exists) |
 | GET | `/api/settings/profile` | session | `UserSettings` — merges Forgejo `/user` + `/user/settings`; Forgejo has no company/profile field in this contract |
 | PATCH | `/api/settings/profile` | session + CSRF | `UpdateUserSettingsRequest` → `UserSettings`; bounded fields, http(s)-only website, omitted fields untouched |
@@ -337,6 +359,59 @@ Contracts live in `packages/shared/src/settings.ts`, `webhooks.ts` and
   `activeRunners` counted among at most 250 returned runners and `queuedJobs`
   from Forgejo's unpaginated pending/running job list — no number is invented.
 
+### Coding agents (`/agents`)
+
+Contracts live in `packages/shared/src/agents.ts`. Git/PR work is deliberately
+outside the BFF: coding agents use plain git and Forgejo AGit
+(`refs/for/<base>/<topic>`); the BFF stores and reports task progress only.
+
+- **Auth split.** Browser routes `/api/agents/tasks` (GET list, DELETE own task)
+  use the normal session cookie + CSRF. Agent routes `/api/agent/tasks`
+  (`GET`, `POST`, `PATCH`) require `Authorization: Bearer <Forgejo PAT>` and
+  ignore session cookies. Missing/invalid/malformed tokens →
+  `401 agent_unauthorized`; a session cookie alone is never accepted on agent
+  routes. Agent requests are verified live against Forgejo
+  `GET /api/v1/user` — the PAT needs the `read:user` scope — and only the
+  returned login is used. Positive verification is cached ~60 s by SHA-256 of
+  the token (bounded, never the raw value); negatives are never cached. The
+  verifier sends only `Authorization: token <pat>`, `Accept` and
+  `User-Agent`, refuses redirects and has no cookies; it never logs the token
+  and fails closed on network/HTTP errors.
+- **CSRF exemption.** `/api/agent/tasks` and `/api/agent/tasks/*` are the only
+  paths exempt from the session+CSRF preHandler (`src/plugins/security.ts`),
+  because coding agents have no browser session or CSRF token. Those routes
+  enforce the Bearer token themselves. Origin and Sec-Fetch-Site checks still
+  apply, and `/api/agents/*` remains session+CSRF protected.
+- **Repository permission check.** `POST` and `PATCH` verify the repo with an
+  identity-scoped Forgejo `GET /api/v1/repos/{owner}/{repo}` using
+  `X-WEBAUTH-USER` from the verified login — the inbound `Authorization` header
+  is never forwarded to identity-scoped calls. Forgejo 403/404 fail closed as
+  `404 repo_not_found`; any other upstream failure is `502 upstream_unavailable`.
+- **Strict validation.** Bodies are strict Zod schemas: `agent` 1..60,
+  `repo` as bounded safe `owner/name`, `title` 1..160, optional safe
+  `branch`/topic 1..200, status enum (default `running`), optional positive
+  `prNumber` ≤ 9,999,999, optional `summary` ≤ 2000 (trimmed; empty → `null`)
+  and optional `message` ≤ 500; unknown fields are rejected. Task ids are
+  `agt_` + 24 random hex characters. PATCH requires at least one field, only
+  updates the owning login's task, bumps `updatedAt`, appends an event when
+  `message`/`status` is supplied (`Status: <status>` when only status is
+  given), and keeps the newest 50 events (dropping the oldest). Create starts
+  the timeline with `Task started` (or the supplied `message`) and the initial
+  status.
+- **Storage.** `opengit_agent_task` (`id text primary key, login text not null,
+  repo text not null, updated_at timestamptz not null, task jsonb not null`)
+  with an index on `(login, updated_at desc)`, auto-created when
+  `DATABASE_URL` is set; in-memory fallback otherwise. All SQL is
+  parameterized, every read/delete is login-scoped, malformed stored JSON is
+  skipped, and the table name/index identifier are validated (the derived
+  index name stays within PostgreSQL's 63-character limit). The store keeps
+  at most 200 tasks per login, evicting the oldest on save after the upsert.
+  The task list returns at most 50 by default and 100 maximum. No token or
+  token-derived secret is ever written to this table.
+- **Responses** never contain the raw PAT; agent task responses and error
+  bodies are `no-store`. The global mutation limiter (default 60/min) applies
+  to `POST`/`PATCH`/`DELETE`, with agent requests keyed by transport IP.
+
 ## Configuration
 
 Validated once at startup with Zod (`src/config.ts`). A misconfigured process
@@ -479,7 +554,7 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
 
 ## Integration gaps / TODOs
 
-- **PostgreSQL state**: when `DATABASE_URL` is set, Compose supplies it as a secret and the BFF opens two pools — `PostgresSessionStore` (spec 5.7: session-id hashes only, `opengit_session`, expiry/cleanup, backs `/api/ready`) and `PostgresThreadResolutionStore` (the inline-thread resolve overlay, `opengit_review_thread_resolution`, PK `repo_full_name/pull_number/thread_id`). Both create their schema on boot and are disposed on shutdown; no secrets are logged. Without `DATABASE_URL` both fall back to in-memory stores (local/dev only; multi-replica deployments must use PostgreSQL).
+- **PostgreSQL state**: when `DATABASE_URL` is set, Compose supplies it as a secret and the BFF opens separate pools for `PostgresSessionStore` (spec 5.7: session-id hashes only, `opengit_session`, expiry/cleanup, backs `/api/ready`), `PostgresThreadResolutionStore` (the inline-thread resolve overlay, `opengit_review_thread_resolution`, PK `repo_full_name/pull_number/thread_id`) and `PostgresAgentTaskStore` (agent task reports, `opengit_agent_task`, index `(login, updated_at desc)`). All create their schema on boot and are disposed on shutdown; no secrets or agent tokens are logged/stored. Without `DATABASE_URL` they fall back to in-memory stores (local/dev only; multi-replica deployments must use PostgreSQL).
 - **BFF-local DTOs**: `ConfigResponse`, `RepoOverviewResponse`, `BranchInfo`,
   `TagInfo`, `CommitInfo`, `NotificationsResponse`/`NotificationItem` and
   `ReadyResponse` live in `src/types.ts` because they are not yet in

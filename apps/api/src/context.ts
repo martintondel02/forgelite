@@ -14,6 +14,12 @@ import {
   type ThreadResolutionStore,
 } from './auth/thread-resolution-store.js'
 import {
+  InMemoryAgentTaskStore,
+  PostgresAgentTaskStore,
+  type AgentTaskStore,
+} from './auth/agent-task-store.js'
+import { AgentTokenVerifier } from './auth/agent-token.js'
+import {
   ForgejoClient,
   ForgejoHttpError,
   ForgejoNetworkError,
@@ -28,6 +34,8 @@ export interface AppDependencies {
   sessionStore?: SessionStore
   /** Resolve-overlay store override (tests); derived from DATABASE_URL otherwise. */
   threadResolutionStore?: ThreadResolutionStore
+  /** Agent task store override (tests); derived from DATABASE_URL otherwise. */
+  agentTaskStore?: AgentTaskStore
   forgejoFetch?: typeof fetch
   oidcFetch?: typeof fetch
   now?: () => number
@@ -61,6 +69,13 @@ export class Services {
    * DATABASE_URL is configured, in-memory otherwise.
    */
   readonly threadResolutions: ThreadResolutionStore
+  /**
+   * Coding-agent task reports. PostgreSQL-backed when DATABASE_URL is
+   * configured, in-memory otherwise. Never stores agent tokens.
+   */
+  readonly agentTasks: AgentTaskStore
+  /** Verifies agent PATs live against Forgejo; caches only positive logins by token hash. */
+  readonly agentTokens: AgentTokenVerifier
 
   private readonly logger: FastifyBaseLogger
   private readonly store: SessionStore
@@ -89,6 +104,17 @@ export class Services {
       (config.databaseUrl
         ? new PostgresThreadResolutionStore({ connectionString: config.databaseUrl })
         : new InMemoryThreadResolutionStore())
+    this.agentTasks =
+      deps.agentTaskStore ??
+      (config.databaseUrl
+        ? new PostgresAgentTaskStore({ connectionString: config.databaseUrl })
+        : new InMemoryAgentTaskStore())
+    this.agentTokens = new AgentTokenVerifier({
+      baseUrl: config.forgejoInternalUrl,
+      fetchImpl: this.forgejoFetch,
+      timeoutMs: config.forgejoTimeoutMs,
+      now: this.now,
+    })
     this.sessions = new SessionManager({
       store: this.store,
       sessionSecret: config.sessionSecret,
@@ -154,6 +180,32 @@ export class Services {
       forgejoVersion: this.cachedVersion() ?? 'unknown',
       publicGitUrl: this.config.publicGitUrl,
       publicSshPort: this.config.publicSshPort,
+    }
+  }
+
+  /**
+   * Session bootstrap variant: wait briefly for the first version probe so the
+   * first authenticated page can label the forge version instead of showing
+   * "Version pending" forever. A slow or unreachable Forgejo falls back to the
+   * cached/unknown value after `timeoutMs` and the probe continues in the
+   * background; it must never block sign-in on a dead upstream.
+   */
+  async instanceInfoWithVersion(timeoutMs = 1_200): Promise<InstanceInfo> {
+    if (this.cachedVersion() !== null) return this.instanceInfo()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const state = await Promise.race([
+        this.probeVersion(),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), timeoutMs)
+          timer.unref?.()
+        }),
+      ])
+      const info = this.instanceInfo()
+      if (state?.version) info.forgejoVersion = state.version
+      return info
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
     }
   }
 
@@ -224,11 +276,15 @@ export class Services {
     if (this.threadResolutions instanceof PostgresThreadResolutionStore) {
       await this.threadResolutions.initialize()
     }
+    if (this.agentTasks instanceof PostgresAgentTaskStore) {
+      await this.agentTasks.initialize()
+    }
   }
 
   async dispose(): Promise<void> {
     if (this.store instanceof InMemorySessionStore) this.store.dispose()
     if (this.store instanceof PostgresSessionStore) await this.store.dispose()
     await this.threadResolutions.dispose()
+    await this.agentTasks.dispose()
   }
 }
