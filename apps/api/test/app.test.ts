@@ -946,6 +946,20 @@ describe('SPA hosting', () => {
     expect(root.statusCode).toBe(200)
     expect(root.body).toContain('forgelite-marker')
 
+    // Dotted repository file/blob paths are SPA routes, not static assets.
+    for (const url of [
+      '/repos/acme/proj/blob/main/src/App.tsx',
+      '/repos/acme/proj/tree/main/docs/guide.md',
+      '/users/alice',
+      '/settings/profile',
+      '/admin/overview',
+    ]) {
+      const route = await app.inject({ method: 'GET', url })
+      expect(route.statusCode, url).toBe(200)
+      expect(route.headers['content-type'], url).toContain('text/html')
+      expect(route.body, url).toContain('forgelite-marker')
+    }
+
     const apiMissing = await app.inject({ method: 'GET', url: '/api/does-not-exist' })
     expect(apiMissing.statusCode).toBe(404)
     expect(apiMissing.json()).toMatchObject({ error: { code: 'not_found' } })

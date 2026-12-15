@@ -11,11 +11,11 @@ This page records what was actually exercised while building the foundation. It 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` (web, API, shared) | exit 0 |
-| `npm test` | 565 tests passed (271 API + 294 web; 3 opt-in live-Postgres tests skipped) |
+| `npm test` | 566 tests passed (272 API + 294 web; 3 opt-in live-Postgres tests skipped) |
 | `npm run build` | web + API build successfully; demo SPA is the default local build |
 | `VITE_LIVE_API=true npm run build -w @forgelite/web` | live SPA builds; separate `LiveRoot-*.js` chunk |
 | `python3 deploy/scripts/validate-deployment.py` | 197 checks passed |
-| GitHub Actions CI (`main`) | success: typecheck, 271 API + 294 web tests, demo + live builds, production-image build/smoke, deployment validator |
+| GitHub Actions CI (`main`) | success: typecheck, 272 API + 294 web tests, demo + live builds, production-image build/smoke, deployment validator |
 | Podman production image build | success; live SPA hashed bundle + separate `LiveRoot-*.js` chunk; scoped prod dependencies |
 | Container runtime smoke | user `node` (UID 1000), `/api/health` 200 with upstream unavailable, SPA 200, JSON 404 for unknown API paths |
 
@@ -37,6 +37,7 @@ Verified end to end:
 8. A BFF boot against real PostgreSQL 17 created `forgelite_session`, returned `/api/ready` 200 with `sessionStore: "ok"`, and served health while Forgejo was unavailable.
 9. Inline review threads, issues, notification read/unread, and search routes are covered by BFF integration tests. The live Issues, inbox and ⌘K palette were browser-QAed against a temporary mocked BFF (36/36 Issues checks, 15/15 command/inbox checks), including mobile widths and zero console errors.
 10. The repository code explorer was browser-QAed against a mock BFF (50/50 checks: refs, lazy tree, README, blob highlighting, deep links, binary/404/retry, light/dark, 430 px). Issue metadata editing (13/13 checks), settings/tokens/webhooks/admin UI (SSR smoke) and inline comment edit/delete wire paths are covered by API/UI tests.
+11. A disposable real Forgejo 17.0.3 instance (SQLite, reverse-proxy API identity) plus the real live BFF and a mock OIDC issuer passed an 11/11 headless-browser smoke on 2026-12-15: dashboard data, code tree/blob deep links, command-palette file search, PR list/detail, issues + metadata editor, user profile, settings profile/tokens, admin overview and repository webhooks. The same pass found and fixed the SPA fallback bug that returned JSON 404s for dotted `/blob/**` deep links. A runner-backed Actions pass is still pending (runner binary/registration not part of this environment).
 
 ### Security hardening after independent audit
 

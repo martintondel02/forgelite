@@ -237,6 +237,30 @@ describe('POST /api/repos/:owner/:repo/webhooks', () => {
     await app.close()
   })
 
+  it('requires HTTPS unless the operator explicitly opts into insecure HTTP', async () => {
+    const { app, config, store, fake } = await buildTestApp(
+      [],
+      { WEBHOOK_ALLOW_INSECURE_HTTP: 'false' },
+    )
+    const session = await createTestSession(config, store)
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/repos/acme/proj/webhooks',
+      headers: jsonHeaders(session),
+      payload: {
+        url: 'http://ci.example.test/hooks/forgejo',
+        contentType: 'json',
+        events: ['push'],
+        active: true,
+      },
+    })
+    expect(response.statusCode).toBe(400)
+    expect(response.json().error.code).toBe('invalid_webhook_url')
+    expect(response.json().error.fieldErrors.url).toContain('HTTPS')
+    expect(fake.calls).toHaveLength(0)
+    await app.close()
+  })
+
   it('can allow private targets only via the explicit operator flag', async () => {
     const { app, config, store, fake } = await buildTestApp(
       [

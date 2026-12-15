@@ -51,7 +51,17 @@ export async function registerStaticServing(
       pathname.startsWith('/auth') ||
       pathname.startsWith('/.well-known')
     const lastSegment = pathname.split('/').pop() ?? ''
-    const looksLikeAsset = lastSegment.includes('.')
+    // SPA repository/blob/settings/user/admin routes may end in a dotted file
+    // name (e.g. /repos/o/r/blob/main/src/App.tsx). Those are client routes,
+    // not static assets; only unknown dotted paths outside the app stay JSON.
+    const isSpaAppPath =
+      pathname === '/' ||
+      pathname.startsWith('/repos/') ||
+      pathname.startsWith('/users/') ||
+      pathname.startsWith('/settings/') ||
+      pathname.startsWith('/admin/') ||
+      pathname.startsWith('/dashboard')
+    const looksLikeAsset = lastSegment.includes('.') && !isSpaAppPath
 
     if (!root || !isRead || isApiPath || looksLikeAsset) {
       return sendJsonNotFound(reply)
