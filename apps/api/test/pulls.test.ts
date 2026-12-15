@@ -487,6 +487,7 @@ describe('GET pull detail', () => {
       canMerge: true,
       mergeBlockers: [],
     })
+    expect(detail.threads).toEqual([])
     expect(detail.files).toHaveLength(3)
     expect(detail.files[0]).toMatchObject({
       path: 'src/retry.ts',

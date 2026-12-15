@@ -2,12 +2,15 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type {
   MergePullRequestResponse,
+  PullActor,
   PullCheck,
   PullCommentResponse,
   PullDiffFile,
   PullRequestDetail,
   PullRequestListResponse,
   PullRequestSummary,
+  PullReviewComment,
+  ResolvePullThreadResponse,
   RepoSummary,
 } from '@forgelite/shared'
 import type { Services } from '../context.js'
@@ -21,6 +24,7 @@ import {
   readPullNumber,
   readQueryString,
   readRepoParams,
+  readThreadId,
   repoApiPath,
 } from '../lib/validation.js'
 import { ForgejoHttpError, type ForgejoClient } from '../forgejo/client.js'
@@ -29,11 +33,13 @@ import type {
   ForgejoCombinedCommitStatus,
   ForgejoCommitStatus,
   ForgejoCreatePullReview,
+  ForgejoCreateReviewComment,
   ForgejoIssueComment,
   ForgejoMergePullRequestOption,
   ForgejoPullRequest,
   ForgejoPullReview,
   ForgejoRepository,
+  ForgejoReviewComment,
 } from '../forgejo/types.js'
 import {
   asArray,
@@ -51,6 +57,8 @@ import {
   toPullRequestSummary,
   toPullReview,
 } from '../forgejo/pulls-mappers.js'
+import { buildReviewThreads, toPullReviewComment } from '../forgejo/thread-mappers.js'
+import type { ThreadResolutionRecord } from '../auth/thread-resolution-store.js'
 import type { RepoListResponse } from '../types.js'
 
 /**
@@ -70,14 +78,37 @@ const COUNTS_CACHE_TTL_MS = 20_000
 /** Diffs above this size are parsed as a prefix; the BFF never proxies the raw text. */
 const MAX_DIFF_TEXT_BYTES = 2 * 1024 * 1024
 const MAX_BODY_LENGTH = 20_000
+/** Caps for inline review comment hydration (detail payload stays bounded). */
+const MAX_REVIEW_COMMENTS = 100
+const MAX_REVIEWS_WITH_COMMENTS = 50
+const MAX_TOTAL_REVIEW_COMMENTS = 500
 
 const LIST_STATES = new Set(['open', 'closed', 'all'])
+
+const reviewCommentSchema = z
+  .object({
+    path: z.string().trim().min(1).max(4096),
+    body: z.string().trim().min(1).max(MAX_BODY_LENGTH),
+    side: z.enum(['new', 'old']),
+    line: z.number().int().min(1).max(1_000_000),
+    startLine: z.number().int().min(1).max(1_000_000).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.startLine !== undefined && value.startLine >= value.line) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['startLine'],
+        message: 'startLine must be smaller than line.',
+      })
+    }
+  })
 
 const reviewRequestSchema = z
   .object({
     event: z.enum(['APPROVE', 'REQUEST_CHANGES', 'COMMENT']),
     body: z.string().max(MAX_BODY_LENGTH).default(''),
     commitId: z.string().trim().max(100).optional(),
+    comments: z.array(reviewCommentSchema).max(MAX_REVIEW_COMMENTS).optional(),
   })
   .superRefine((value, ctx) => {
     if (value.event !== 'APPROVE' && value.body.trim().length === 0) {
@@ -105,10 +136,24 @@ const stateRequestSchema = z.object({
   state: z.enum(['open', 'closed']),
 })
 
+const resolveThreadSchema = z.object({
+  resolved: z.boolean(),
+})
+
+const replyThreadSchema = z.object({
+  body: z.string().trim().min(1, 'A reply body is required.').max(MAX_BODY_LENGTH),
+  path: z.string().trim().max(4096).default(''),
+  side: z.enum(['new', 'old']),
+  line: z.number().int().min(0).max(1_000_000),
+  startLine: z.number().int().min(1).max(1_000_000).optional(),
+})
+
 type ReviewRequestBody = z.infer<typeof reviewRequestSchema>
 type MergeRequestBody = z.infer<typeof mergeRequestSchema>
 type CommentRequestBody = z.infer<typeof commentRequestSchema>
 type StateRequestBody = z.infer<typeof stateRequestSchema>
+type ResolveThreadBody = z.infer<typeof resolveThreadSchema>
+type ReplyThreadBody = z.infer<typeof replyThreadSchema>
 
 interface PullCounts {
   open: number
@@ -188,7 +233,7 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
     const client = clientFor(request)
     const { owner, repo } = readRepoParams(request.params)
     const number = readPullNumber(request.params)
-    return loadPullDetail(client, owner, repo, number)
+    return loadPullDetail(services, client, owner, repo, number)
   })
 
   // ── POST /api/repos/:owner/:repo/pulls/:number/reviews ────────────────────
@@ -203,6 +248,9 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
       body: body.body,
     }
     if (body.commitId) payload.commit_id = body.commitId
+    if (body.comments && body.comments.length > 0) {
+      payload.comments = toForgejoReviewComments(body.comments)
+    }
 
     try {
       await client.post<unknown>(`${repoApiPath(owner, repo)}/pulls/${number}/reviews`, payload)
@@ -210,7 +258,7 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
       throw mapPullWriteError(error, 'The review could not be submitted.')
     }
 
-    return loadPullDetail(client, owner, repo, number)
+    return loadPullDetail(services, client, owner, repo, number)
   })
 
   // ── POST /api/repos/:owner/:repo/pulls/:number/merge ──────────────────────
@@ -289,25 +337,154 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
       throw mapPullWriteError(error, 'The pull request state could not be changed.')
     }
 
-    return loadPullDetail(client, owner, repo, number)
+    return loadPullDetail(services, client, owner, repo, number)
+  })
+
+  // ── POST .../pulls/:number/threads/:threadId/resolve ───────────────────────
+  app.post(
+    '/api/repos/:owner/:repo/pulls/:number/threads/:threadId/resolve',
+    async (request) => {
+      const session = requireSession(request)
+      const { owner, repo } = readRepoParams(request.params)
+      const number = readPullNumber(request.params)
+      const threadId = readThreadId(request.params)
+      const body = parseJsonBody<ResolveThreadBody>(request, resolveThreadSchema)
+      const client = services.forgejo({ login: session.record.login })
+
+      // The thread must exist in the current upstream comment set; the overlay
+      // never invents threads and always wins over any upstream resolver field.
+      const detail = await loadPullDetail(services, client, owner, repo, number)
+      const thread = detail.threads.find((candidate) => candidate.id === threadId)
+      if (!thread) {
+        throw new ApiError(404, 'thread_not_found', 'The review thread was not found on this pull request.')
+      }
+
+      const actor: PullActor = {
+        login: session.record.login,
+        name: session.record.name,
+        avatarUrl: session.record.avatarUrl,
+      }
+      const resolvedAt = new Date().toISOString()
+      await services.threadResolutions.set(`${owner}/${repo}`, number, {
+        threadId,
+        resolved: body.resolved,
+        resolvedBy: actor,
+        resolvedAt,
+      })
+
+      const response: ResolvePullThreadResponse = body.resolved
+        ? { threadId, resolved: true, resolvedBy: actor, resolvedAt }
+        : { threadId, resolved: false }
+      return response
+    },
+  )
+
+  // ── POST .../pulls/:number/threads/:threadId/replies ───────────────────────
+  app.post(
+    '/api/repos/:owner/:repo/pulls/:number/threads/:threadId/replies',
+    async (request) => {
+      const session = requireSession(request)
+      const { owner, repo } = readRepoParams(request.params)
+      const number = readPullNumber(request.params)
+      const threadId = readThreadId(request.params)
+      const body = parseJsonBody<ReplyThreadBody>(request, replyThreadSchema)
+      const client = services.forgejo({ login: session.record.login })
+      const base = repoApiPath(owner, repo)
+
+      const detail = await loadPullDetail(services, client, owner, repo, number)
+      const thread = detail.threads.find((candidate) => candidate.id === threadId)
+      if (!thread) {
+        throw new ApiError(404, 'thread_not_found', 'The review thread was not found on this pull request.')
+      }
+
+      // The request must target the thread's own anchor so the reply lands in
+      // the same conversation (Forgejo has no parent-comment API).
+      const targetPath = thread.path.length > 0 ? thread.path : body.path
+      const geometryMismatch =
+        (thread.path.length > 0 && body.path.length > 0 && body.path !== thread.path) ||
+        body.side !== thread.side ||
+        (thread.line > 0 && body.line !== thread.line)
+      if (geometryMismatch) {
+        throw new ApiError(
+          400,
+          'validation_failed',
+          'The reply target does not match the review thread.',
+          { path: 'Reply path must match the thread.', side: 'Reply side must match the thread.', line: 'Reply line must match the thread.' },
+        )
+      }
+      if (targetPath.length === 0) {
+        throw new ApiError(
+          400,
+          'validation_failed',
+          'A file path is required to reply to a file-level review thread.',
+          { path: 'A path is required.' },
+        )
+      }
+
+      const comment: ForgejoCreateReviewComment = { path: targetPath, body: body.body }
+      if (thread.line > 0) {
+        if (thread.side === 'new') comment.new_position = thread.line
+        else comment.old_position = thread.line
+      }
+      if (thread.startLine !== undefined && thread.line > thread.startLine) {
+        comment.extra_lines_count = thread.line - thread.startLine
+      }
+
+      try {
+        // Forgejo has no reply endpoint: a one-comment COMMENT review on the
+        // same path/side/line lands in the same conversation thread.
+        await client.post<unknown>(`${base}/pulls/${number}/reviews`, {
+          event: 'COMMENT',
+          body: body.body,
+          comments: [comment],
+        })
+      } catch (error) {
+        throw mapPullWriteError(error, 'The reply could not be created.')
+      }
+
+      return loadPullDetail(services, client, owner, repo, number)
+    },
+  )
+}
+
+/** Map shared inline-comment targets to Forgejo's review-comment payload. */
+function toForgejoReviewComments(
+  comments: ReadonlyArray<{
+    path: string
+    body: string
+    side: 'new' | 'old'
+    line: number
+    startLine?: number
+  }>,
+): ForgejoCreateReviewComment[] {
+  return comments.map((comment) => {
+    const mapped: ForgejoCreateReviewComment = { path: comment.path, body: comment.body }
+    if (comment.side === 'new') mapped.new_position = comment.line
+    else mapped.old_position = comment.line
+    if (comment.startLine !== undefined && comment.line > comment.startLine) {
+      mapped.extra_lines_count = comment.line - comment.startLine
+    }
+    return mapped
   })
 }
 
 // ── Detail assembly ─────────────────────────────────────────────────────────
 
 export async function loadPullDetail(
+  services: Services,
   client: ForgejoClient,
   owner: string,
   repo: string,
   number: number,
 ): Promise<PullRequestDetail> {
   const base = repoApiPath(owner, repo)
+  const repoFullName = `${owner}/${repo}`
   const raw = await client.get<ForgejoPullRequest>(`${base}/pulls/${number}`)
   if (typeof raw !== 'object' || raw === null) {
     throw new ApiError(404, 'not_found', 'The requested pull request was not found.')
   }
 
-  const [reviewsRaw, commentsRaw, commitsRaw, files, checks] = await Promise.all([
+  const [reviewsRaw, commentsRaw, commitsRaw, files, checks, overlays] = await Promise.all([
     client
       .get<ForgejoPullReview[]>(`${base}/pulls/${number}/reviews`, {
         limit: DETAIL_SUBRESOURCE_LIMIT,
@@ -325,13 +502,22 @@ export async function loadPullDetail(
       .catch(() => [] as ForgejoCommitListItem[]),
     loadPullDiff(client, base, number),
     loadPullChecks(client, base, nonEmptyString(raw.head?.sha)),
+    services.threadResolutions
+      .list(repoFullName, number)
+      .catch(() => new Map<string, ThreadResolutionRecord>()),
   ])
 
-  const reviews = asArray<ForgejoPullReview>(reviewsRaw).map(toPullReview)
+  const rawReviews = asArray<ForgejoPullReview>(reviewsRaw)
+  const reviews = rawReviews.map(toPullReview)
   const comments = asArray<ForgejoIssueComment>(commentsRaw)
   const commits = asArray<ForgejoCommitListItem>(commitsRaw)
     .map(toPullCommit)
     .filter((commit): commit is NonNullable<ReturnType<typeof toPullCommit>> => commit !== null)
+
+  // Review comments are fetched per review (Forgejo has no repo-wide review
+  // comment endpoint) and grouped into stable threads with the resolve overlay.
+  const reviewComments = await loadReviewComments(client, base, number, rawReviews)
+  const threads = buildReviewThreads(reviewComments, overlays, repoFullName, number)
 
   const reviewers = deriveReviewers(raw, reviews)
   const reviewDecision = deriveReviewDecision(raw, reviews)
@@ -346,10 +532,49 @@ export async function loadPullDetail(
     reviews,
     timeline: buildPullTimeline(raw, reviews, comments, commits),
     checks,
+    threads,
     canMerge: mergeBlockers.length === 0,
     mergeBlockers,
   }
   return detail
+}
+
+async function loadReviewComments(
+  client: ForgejoClient,
+  base: string,
+  number: number,
+  reviews: readonly ForgejoPullReview[],
+): Promise<PullReviewComment[]> {
+  const reviewIds: number[] = []
+  for (const review of reviews) {
+    if (typeof review.id === 'number' && Number.isSafeInteger(review.id) && review.id > 0) {
+      reviewIds.push(review.id)
+    }
+    if (reviewIds.length >= MAX_REVIEWS_WITH_COMMENTS) break
+  }
+
+  const batches = await mapWithConcurrency(reviewIds, 3, async (reviewId) => {
+    try {
+      const raw = await client.get<ForgejoReviewComment[]>(
+        `${base}/pulls/${number}/reviews/${reviewId}/comments`,
+        { limit: MAX_REVIEW_COMMENTS },
+      )
+      return { reviewId, comments: asArray<ForgejoReviewComment>(raw) }
+    } catch {
+      // Inline comments are a degraded path; the review list still renders.
+      return { reviewId, comments: [] as ForgejoReviewComment[] }
+    }
+  })
+
+  const mapped: PullReviewComment[] = []
+  for (const batch of batches) {
+    for (const rawComment of batch.comments) {
+      if (mapped.length >= MAX_TOTAL_REVIEW_COMMENTS) return mapped
+      const comment = toPullReviewComment(rawComment, batch.reviewId)
+      if (comment) mapped.push(comment)
+    }
+  }
+  return mapped
 }
 
 async function loadPullDiff(

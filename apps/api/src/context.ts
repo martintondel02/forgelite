@@ -9,6 +9,11 @@ import {
 } from './auth/sessions.js'
 import { PostgresSessionStore } from './auth/postgres-store.js'
 import {
+  InMemoryThreadResolutionStore,
+  PostgresThreadResolutionStore,
+  type ThreadResolutionStore,
+} from './auth/thread-resolution-store.js'
+import {
   ForgejoClient,
   ForgejoHttpError,
   ForgejoNetworkError,
@@ -21,6 +26,8 @@ import { APP_VERSION } from './version.js'
 
 export interface AppDependencies {
   sessionStore?: SessionStore
+  /** Resolve-overlay store override (tests); derived from DATABASE_URL otherwise. */
+  threadResolutionStore?: ThreadResolutionStore
   forgejoFetch?: typeof fetch
   oidcFetch?: typeof fetch
   now?: () => number
@@ -49,6 +56,11 @@ export class Services {
   readonly oidc: OidcService
   /** Resolves user-vs-organization owners with a short-lived cache. */
   readonly ownerTypes = new OwnerTypeResolver()
+  /**
+   * BFF-owned resolve overlay for inline review threads. PostgreSQL-backed when
+   * DATABASE_URL is configured, in-memory otherwise.
+   */
+  readonly threadResolutions: ThreadResolutionStore
 
   private readonly logger: FastifyBaseLogger
   private readonly store: SessionStore
@@ -72,6 +84,11 @@ export class Services {
             now: this.now,
           })
         : new InMemorySessionStore({ now: this.now }))
+    this.threadResolutions =
+      deps.threadResolutionStore ??
+      (config.databaseUrl
+        ? new PostgresThreadResolutionStore({ connectionString: config.databaseUrl })
+        : new InMemoryThreadResolutionStore())
     this.sessions = new SessionManager({
       store: this.store,
       sessionSecret: config.sessionSecret,
@@ -199,15 +216,19 @@ export class Services {
     }
   }
 
-  /** Bootstrap the configured production store before accepting traffic. */
+  /** Bootstrap the configured production stores before accepting traffic. */
   async initialize(): Promise<void> {
     if (this.store instanceof PostgresSessionStore) {
       await this.store.initialize()
+    }
+    if (this.threadResolutions instanceof PostgresThreadResolutionStore) {
+      await this.threadResolutions.initialize()
     }
   }
 
   async dispose(): Promise<void> {
     if (this.store instanceof InMemorySessionStore) this.store.dispose()
     if (this.store instanceof PostgresSessionStore) await this.store.dispose()
+    await this.threadResolutions.dispose()
   }
 }

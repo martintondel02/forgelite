@@ -1,6 +1,7 @@
 import { SignJWT } from 'jose'
 import { buildApp } from '../src/app.js'
 import { loadConfig, type Config } from '../src/config.js'
+import type { AppDependencies } from '../src/context.js'
 import {
   InMemorySessionStore,
   SessionManager,
@@ -210,6 +211,7 @@ export function readSetCookie(setCookies: string[], name: string): string | null
 export async function buildTestApp(
   routes: FakeRoute[],
   overrides: Record<string, string | undefined> = {},
+  extraDeps: Partial<AppDependencies> = {},
 ): Promise<{
   app: Awaited<ReturnType<typeof buildApp>>
   config: Config
@@ -221,7 +223,12 @@ export async function buildTestApp(
   const fake = createFakeForgejo(routes)
   const app = await buildApp({
     config,
-    deps: { sessionStore: store, forgejoFetch: fake.fetchImpl, oidcFetch: fake.fetchImpl },
+    deps: {
+      sessionStore: store,
+      forgejoFetch: fake.fetchImpl,
+      oidcFetch: fake.fetchImpl,
+      ...extraDeps,
+    },
     logger: false,
   })
   return { app, config, store, fake }

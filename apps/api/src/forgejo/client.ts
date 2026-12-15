@@ -282,6 +282,15 @@ export class ForgejoClient {
     return this.sendJson<T>('PATCH', path, body, query)
   }
 
+  /** PUT is used for idempotent bulk updates (e.g. mark-all-notifications-read). */
+  async put<T>(
+    path: string,
+    body: unknown,
+    query?: Record<string, ForgejoQueryValue>,
+  ): Promise<T> {
+    return this.sendJson<T>('PUT', path, body, query)
+  }
+
   private async execute(path: string, url: string, init: RequestInit): Promise<Response> {
     let response: Response
     try {

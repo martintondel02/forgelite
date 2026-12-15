@@ -228,10 +228,48 @@ export interface ForgejoCombinedCommitStatus {
   statuses?: ForgejoCommitStatus[] | null
 }
 
+export interface ForgejoCreateReviewComment {
+  path: string
+  body: string
+  new_position?: number
+  old_position?: number
+  extra_lines_count?: number
+}
+
 export interface ForgejoCreatePullReview {
   event?: string
   body?: string
   commit_id?: string
+  comments?: ForgejoCreateReviewComment[]
+}
+
+/**
+ * Inline review comment. Forgejo historically exposes `position` (new side)
+ * and `original_position`; newer versions add explicit `line`/`original_line`,
+ * `side` and start-line fields, which are preferred when present.
+ */
+export interface ForgejoReviewComment {
+  id?: number
+  review_id?: number
+  pull_request_review_id?: number
+  user?: ForgejoUser | null
+  body?: string
+  path?: string
+  position?: number | null
+  original_position?: number | null
+  new_position?: number | null
+  old_position?: number | null
+  line?: number | null
+  original_line?: number | null
+  start_line?: number | null
+  start_original_line?: number | null
+  side?: string | null
+  diff_hunk?: string
+  commit_id?: string
+  created_at?: string
+  updated_at?: string
+  /** Present on Forgejo builds with native resolve support. */
+  resolver?: ForgejoUser | null
 }
 
 export interface ForgejoMergePullRequestOption {

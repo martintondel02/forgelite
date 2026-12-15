@@ -151,3 +151,14 @@ export function readPositiveIntQuery(
   const max = options.max ?? Number.MAX_SAFE_INTEGER
   return Math.min(value, max)
 }
+
+const THREAD_ID_PATTERN = /^(?:th_)?[A-Za-z0-9_-]{20,80}$/
+
+/** Read and validate the opaque `:threadId` route param (URL-safe hash). */
+export function readThreadId(params: unknown): string {
+  const value = readParam(params, 'threadId')
+  if (value === undefined || !THREAD_ID_PATTERN.test(value)) {
+    throw new ApiError(400, 'invalid_thread_id', 'The review thread id is not valid.')
+  }
+  return value
+}

@@ -14,6 +14,8 @@ import { registerSessionRoutes } from './routes/session.js'
 import { registerConfigRoutes } from './routes/config.js'
 import { registerDashboardRoutes } from './routes/dashboard.js'
 import { registerRepoRoutes } from './routes/repos.js'
+import { registerIssueRoutes } from './routes/issues.js'
+import { registerSearchRoutes } from './routes/search.js'
 import { registerPullRoutes } from './routes/pulls.js'
 import { registerActionRoutes } from './routes/actions.js'
 import { registerNotificationRoutes } from './routes/notifications.js'
@@ -83,6 +85,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerConfigRoutes(app, services)
   registerDashboardRoutes(app, services)
   registerRepoRoutes(app, services)
+  registerIssueRoutes(app, services)
+  registerSearchRoutes(app, services)
   registerPullRoutes(app, services)
   registerActionRoutes(app, services)
   registerNotificationRoutes(app, services)

@@ -87,11 +87,22 @@ All routes are same-origin; errors use
 | GET | `/api/notifications` | session | `NotificationsResponse` — inbox + unread count |
 | GET | `/api/repos` | session | `RepoListResponse` — repositories visible to the signed-in user, mapped to `RepoSummary` |
 | GET | `/api/repos/:owner/:repo/pulls?state=open\|closed\|all` | session | `PullRequestListResponse` — summaries plus open/closed/merged counts |
-| GET | `/api/repos/:owner/:repo/pulls/:number` | session | `PullRequestDetail` — PR, reviews, comments, commits, parsed diff, checks, timeline, merge decision |
+| GET | `/api/repos/:owner/:repo/pulls/:number` | session | `PullRequestDetail` — PR, reviews, comments, commits, parsed diff, checks, timeline, inline threads, merge decision |
 | POST | `/api/repos/:owner/:repo/pulls/:number/reviews` | session + CSRF | `CreatePullReviewRequest` → updated `PullRequestDetail` |
 | POST | `/api/repos/:owner/:repo/pulls/:number/merge` | session + CSRF | `MergePullRequestRequest` → `MergePullRequestResponse` |
 | POST | `/api/repos/:owner/:repo/pulls/:number/comments` | session + CSRF | `CreatePullCommentRequest` → `PullCommentResponse` |
+| POST | `/api/repos/:owner/:repo/pulls/:number/threads/:threadId/resolve` | session + CSRF | `ResolvePullThreadRequest` → `ResolvePullThreadResponse` |
+| POST | `/api/repos/:owner/:repo/pulls/:number/threads/:threadId/replies` | session + CSRF | `PullThreadReplyRequest` → updated `PullRequestDetail` |
 | PATCH | `/api/repos/:owner/:repo/pulls/:number` | session + CSRF | `{ state: "open"\|"closed" }` → updated `PullRequestDetail` |
+| GET | `/api/repos/:owner/:repo/issues?state=&page=&limit=&q=&labels=` | session | `IssueListResponse` — issue summaries plus open/closed counts |
+| GET | `/api/repos/:owner/:repo/issues/:number` | session | `IssueDetail` — issue plus comment timeline |
+| POST | `/api/repos/:owner/:repo/issues` | session + CSRF | `CreateIssueRequest` → created `IssueDetail` |
+| POST | `/api/repos/:owner/:repo/issues/:number/comments` | session + CSRF | `CreateIssueCommentRequest` → `IssueComment` |
+| PATCH | `/api/repos/:owner/:repo/issues/:number` | session + CSRF | `{ state: "open"\|"closed" }` → updated `IssueDetail` |
+| PATCH | `/api/notifications/threads/:id` | session + CSRF | `{ unread: boolean }` → `204`; updates Forgejo read state |
+| POST | `/api/notifications/read-all` | session + CSRF | `204`; marks every Forgejo notification read |
+| GET | `/api/search?q=&limit=` | session | `SearchResponse` — repositories, pull requests, issues and people (file search deferred until an index exists) |
+
 | GET | `/api/repos/:owner/:repo/actions/runs` | session | `WorkflowRunListResponse` — runs, total, status filters |
 | GET | `/api/repos/:owner/:repo/actions/runs/:runId` | session | `WorkflowRunDetail` — run, jobs and steps |
 | GET | `/api/repos/:owner/:repo/actions/runs/:runId/jobs/:jobId/logs` | session | `WorkflowLogResponse` — normalized/truncated job or step log text |
@@ -138,8 +149,11 @@ mapping. Behaviour worth knowing:
   `not_open`, `draft`, `not_mergeable`, `changes_requested`, `checks_failed`)
   and `canMerge` is true only when there are none.
 - **Reviews** are validated (event enum, body ≤ 20 000 chars, body required for
-  `COMMENT`/`REQUEST_CHANGES`) and posted to `POST /pulls/{n}/reviews`; the
-  response is the refreshed detail.
+  `COMMENT`/`REQUEST_CHANGES`) and posted to `POST /pulls/{n}/reviews`; optional
+  inline `comments` (`path`, `body`, `side`, `line`, `startLine`) are mapped to
+  Forgejo `new_position`/`old_position` (+`extra_lines_count` for ranges). The
+  response is the refreshed detail; clients that send no comments are
+  unaffected.
 - **Merge** maps `strategy` → Forgejo `MergePullRequestOption.Do`
   (`merge`/`squash`/`rebase`), plus `delete_branch_after_merge`,
   `MergeTitleField`, `MergeMessageField` and `head_commit_id`. Forgejo 405/409
@@ -152,6 +166,40 @@ mapping. Behaviour worth knowing:
 - All mutations require the session and `X-CSRF-Token` (global CSRF hook), run
   as the user's reverse-proxy identity and never involve OAuth tokens or raw
   upstream error payloads.
+
+### Inline review threads and resolve overlay (phase 3 backend A)
+
+Contracts live in `packages/shared/src/threads.ts`; `PullRequestDetail.threads`
+is always present (empty array when a PR has no inline comments).
+
+- **Hydration**: detail fetches `GET /pulls/{n}/reviews` and then
+  `GET /pulls/{n}/reviews/{reviewId}/comments` per review (bounded: 50 reviews,
+  100 comments per review, 500 comments total). Each comment maps to
+  `PullReviewComment` (`side` from the explicit `side` field or from new-side
+  fields `line`/`new_position`/`position` vs old-side fields
+  `original_line`/`old_position`/`original_position`; line numbers; `diffHunk`;
+  file-level when path/line is absent).
+- **Grouping and ids**: comments are grouped into `PullReviewThread`s by
+  `path + side + line` (Forgejo exposes no thread parent id — spec Gap H).
+  The thread id is `th_` + a base64url SHA-256 of the grouping key, so it is a
+  stable, opaque, URL-safe value that survives re-fetches; it is never a
+  comment id. Replies on the same anchor share the thread and are ordered
+  chronologically. Known limitation: two independent conversations started on
+  the exact same path/side/line collapse into one thread.
+- **Resolve overlay**: Forgejo 17 has no resolve API, so the BFF owns
+  `resolved`/`resolvedBy`/`resolvedAt` per repo + pull + thread id
+  (`forgelite_review_thread_resolution`, auto-created when `DATABASE_URL` is
+  set, in-memory fallback otherwise). If a raw Forgejo comment carries
+  `resolver`, it is treated as resolved when the overlay is absent; the overlay
+  always wins (so a thread can be re-opened). `POST .../threads/{id}/resolve`
+  validates that the thread exists in the current detail, writes the overlay
+  and returns the current state; no Forgejo write happens on v17.
+- **Replies**: `POST .../threads/{id}/replies` validates the thread and that the
+  requested `path`/`side`/`line` match it, then creates a Forgejo review with
+  `event:'COMMENT'` and exactly one comment anchored at the thread's
+  path/side/line (using the reply body as the review body too). The refreshed
+  detail is returned, so the reply appears in the same thread. Forgejo
+  validation refusals surface as `validation_failed` with the upstream message.
 
 `auth_error` codes redirected to the SPA: `state_mismatch`, `missing_code`,
 `provider_error`, `missing_id_token`, `invalid_id_token`, `identity_mismatch`,
@@ -296,7 +344,7 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
 
 ## Integration gaps / TODOs
 
-- **Session store**: `PostgresSessionStore` (spec 5.7) is active when `DATABASE_URL` is set; Compose supplies it as a secret. It stores only session-id hashes, creates `forgelite_session` on boot, handles expiry/cleanup and backs `/api/ready`. The in-memory store remains the local fallback; multi-replica deployments must use PostgreSQL.
+- **PostgreSQL state**: when `DATABASE_URL` is set, Compose supplies it as a secret and the BFF opens two pools — `PostgresSessionStore` (spec 5.7: session-id hashes only, `forgelite_session`, expiry/cleanup, backs `/api/ready`) and `PostgresThreadResolutionStore` (the inline-thread resolve overlay, `forgelite_review_thread_resolution`, PK `repo_full_name/pull_number/thread_id`). Both create their schema on boot and are disposed on shutdown; no secrets are logged. Without `DATABASE_URL` both fall back to in-memory stores (local/dev only; multi-replica deployments must use PostgreSQL).
 - **BFF-local DTOs**: `ConfigResponse`, `RepoOverviewResponse`, `BranchInfo`,
   `TagInfo`, `CommitInfo`, `NotificationsResponse`/`NotificationItem` and
   `ReadyResponse` live in `src/types.ts` because they are not yet in
@@ -333,16 +381,19 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
   `/api/*` read limiter (`RATE_LIMIT_API_MAX_PER_MINUTE`, default 300/min, keyed
   by session login with an IP fallback; health probes exempt). Production
   multi-replica deployments need Redis/Valkey counters so quotas are shared.
-- **PR API limits (phase 1)**: inline review comments are not exposed as
-  threads yet (the shared contract only carries `PullReview.commentsCount` and
-  review bodies); checks cover Forgejo commit statuses, not Actions check runs;
-  the diff endpoint is capped at 2 MiB; `GET /pulls` returns the first 50 items
-  (`page` query is accepted); list summaries only include requested reviewers
-  as `pending` (full review states are computed on detail); merged counts are a
-  lower bound beyond 500 closed PRs; detail subresources are fetched with a
-  100-item limit; `GET /api/repos` resolves user-vs-organization owners with a
-  cached `GET /orgs/{owner}` probe (one extra call per distinct owner, cached
-  2 min).
+- **PR / thread limits**: thread hydration is bounded (50 reviews × 100
+  comments, 500 total) and grouping is by `path + side + line` (independent
+  conversations on the same anchor merge; no thread-parent id exists upstream);
+  file-level threads use `line: 0` because the shared contract requires a number;
+  resolve state is BFF-owned (v17 has no resolve API) and is the authority over
+  any upstream `resolver`; replies are single-comment `COMMENT` reviews because
+  Forgejo exposes no reply endpoint; checks cover Forgejo commit statuses, not
+  Actions check runs; the diff endpoint is capped at 2 MiB; `GET /pulls` returns
+  the first 50 items (`page` query accepted); list summaries only include
+  requested reviewers as `pending` (full review states on detail); merged counts
+  are a lower bound beyond 500 closed PRs; detail subresources use a 100-item
+  limit; `GET /api/repos` resolves user-vs-organization owners with a cached
+  `GET /orgs/{owner}` probe.
 - **Not implemented** (outside this slice): issue detail routes, Actions
   routes/SSE, search, blame, webhook relay, preferences/persistence.
 - Activity/notification `href`s are app-relative paths (`/repos/{owner}/{repo}/...`)
