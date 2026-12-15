@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.js'
-import { InMemorySessionStore, type SessionStore } from '../src/auth/sessions.js'
+import type { SessionStore } from '../src/auth/sessions.js'
 import {
+  buildTestApp,
   cookiesFromHeaders,
-  createFakeForgejo,
   createTestSession,
   jsonResponse,
   readSetCookie,
@@ -16,21 +16,6 @@ import {
   TEST_CLIENT_ID,
   type FakeRoute,
 } from './helpers.js'
-
-async function buildTestApp(
-  routes: FakeRoute[],
-  overrides: Record<string, string | undefined> = {},
-) {
-  const store = new InMemorySessionStore({ sweepIntervalMs: 0 })
-  const config = testConfig(overrides)
-  const fake = createFakeForgejo(routes)
-  const app = await buildApp({
-    config,
-    deps: { sessionStore: store, forgejoFetch: fake.fetchImpl, oidcFetch: fake.fetchImpl },
-    logger: false,
-  })
-  return { app, config, store, fake }
-}
 
 const repoFixture = {
   id: 11,

@@ -85,6 +85,16 @@ All routes are same-origin; errors use
 | POST | `/auth/logout` | session | `204`; alias `POST /api/auth/logout`; `GET /auth/logout` supported as a no-JS fallback |
 | GET | `/api/dashboard` | session | `DashboardResponse` — real totals + recent activity, cached 20 s per user; `activeRuns` is scoped to the 5 most recently updated repos (≤20 runs each) |
 | GET | `/api/notifications` | session | `NotificationsResponse` — inbox + unread count |
+| GET | `/api/repos` | session | `RepoListResponse` — repositories visible to the signed-in user, mapped to `RepoSummary` |
+| GET | `/api/repos/:owner/:repo/pulls?state=open\|closed\|all` | session | `PullRequestListResponse` — summaries plus open/closed/merged counts |
+| GET | `/api/repos/:owner/:repo/pulls/:number` | session | `PullRequestDetail` — PR, reviews, comments, commits, parsed diff, checks, timeline, merge decision |
+| POST | `/api/repos/:owner/:repo/pulls/:number/reviews` | session + CSRF | `CreatePullReviewRequest` → updated `PullRequestDetail` |
+| POST | `/api/repos/:owner/:repo/pulls/:number/merge` | session + CSRF | `MergePullRequestRequest` → `MergePullRequestResponse` |
+| POST | `/api/repos/:owner/:repo/pulls/:number/comments` | session + CSRF | `CreatePullCommentRequest` → `PullCommentResponse` |
+| PATCH | `/api/repos/:owner/:repo/pulls/:number` | session + CSRF | `{ state: "open"\|"closed" }` → updated `PullRequestDetail` |
+| GET | `/api/repos/:owner/:repo/actions/runs` | session | `WorkflowRunListResponse` — runs, total, status filters |
+| GET | `/api/repos/:owner/:repo/actions/runs/:runId` | session | `WorkflowRunDetail` — run, jobs and steps |
+| GET | `/api/repos/:owner/:repo/actions/runs/:runId/jobs/:jobId/logs` | session | `WorkflowLogResponse` — normalized/truncated job or step log text |
 | GET | `/api/repos/:owner/:repo/overview` | session | `RepoOverviewResponse` — repo, branches, tags, latest commit |
 | GET | `/api/repos/:owner/:repo/tree?ref=&path=` | session | `TreeResponse` |
 | GET | `/api/repos/:owner/:repo/file?ref=&path=` | session | `FileResponse` (content capped at 512 KiB, binary/truncated flags) |
@@ -104,6 +114,44 @@ Forgejo reachability is the only thing `GET /api/health/upstream` reports
 (always `200`; `degraded` means the API answered with an error, `unavailable`
 means it could not be reached within the timeout); it is the route that actually
 probes and caches the version.
+
+### Pull request review / merge API (phase 1)
+
+Contracts live in `packages/shared/src/pulls.ts`; the BFF owns all Forgejo
+mapping. Behaviour worth knowing:
+
+- **List** (`?state=open|closed|all`, default `open`): summaries are mapped
+  from Forgejo `GET /pulls`; the response also carries open/closed/merged
+  counts. Counts come from `X-Total-Count` for open/closed and from a bounded
+  scan of closed PRs for merged (Forgejo has no `state=merged` filter), cached
+  per repo for 20 s. If a repo has more than 500 closed PRs the merged count is
+  a lower bound.
+- **Detail** combines `GET /pulls/{n}`, `/reviews`, `/issues/{n}/comments`,
+  `/pulls/{n}/commits`, `/pulls/{n}.diff` and
+  `/commits/{headSha}/status`. The unified diff is parsed server-side by
+  `src/lib/diff.ts` into `PullDiffFile[]` (files, hunks, line numbers,
+  add/del/context, rename/delete/binary); the raw diff is **never** returned or
+  rendered as HTML — detail responses are JSON only. Diff text is capped at
+  2 MiB and parsed as a prefix beyond that. Reviews/comments/commits degrade to
+  empty lists if a subresource fails; checks degrade to `[]` when the status API
+  is unavailable. Merge blockers are derived server-side (`already_merged`,
+  `not_open`, `draft`, `not_mergeable`, `changes_requested`, `checks_failed`)
+  and `canMerge` is true only when there are none.
+- **Reviews** are validated (event enum, body ≤ 20 000 chars, body required for
+  `COMMENT`/`REQUEST_CHANGES`) and posted to `POST /pulls/{n}/reviews`; the
+  response is the refreshed detail.
+- **Merge** maps `strategy` → Forgejo `MergePullRequestOption.Do`
+  (`merge`/`squash`/`rebase`), plus `delete_branch_after_merge`,
+  `MergeTitleField`, `MergeMessageField` and `head_commit_id`. Forgejo 405/409
+  merge failures are surfaced as **409 `merge_blocked`** with the upstream
+  reason; 400/422 stay validation errors. On success the merged PR is read back
+  to report the merge commit when available.
+- **Comments** use Forgejo issue comments (`POST /issues/{n}/comments`);
+  **close/reopen** uses `PATCH /pulls/{n}` with `{state}` and returns the
+  refreshed detail.
+- All mutations require the session and `X-CSRF-Token` (global CSRF hook), run
+  as the user's reverse-proxy identity and never involve OAuth tokens or raw
+  upstream error payloads.
 
 `auth_error` codes redirected to the SPA: `state_mismatch`, `missing_code`,
 `provider_error`, `missing_id_token`, `invalid_id_token`, `identity_mismatch`,
@@ -248,10 +296,7 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
 
 ## Integration gaps / TODOs
 
-- **Session store**: `InMemorySessionStore` is for development and
-  single-instance use. A PostgreSQL store keyed by session-id hash (spec 5.7)
-  is marked `TODO(production)` in `src/auth/sessions.ts`; multi-replica
-  deployments must not use the in-memory store.
+- **Session store**: `PostgresSessionStore` (spec 5.7) is active when `DATABASE_URL` is set; Compose supplies it as a secret. It stores only session-id hashes, creates `forgelite_session` on boot, handles expiry/cleanup and backs `/api/ready`. The in-memory store remains the local fallback; multi-replica deployments must use PostgreSQL.
 - **BFF-local DTOs**: `ConfigResponse`, `RepoOverviewResponse`, `BranchInfo`,
   `TagInfo`, `CommitInfo`, `NotificationsResponse`/`NotificationItem` and
   `ReadyResponse` live in `src/types.ts` because they are not yet in
@@ -268,10 +313,9 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
   service container; pin the tested Forgejo release and re-run that gate before
   upgrades.
 - **Readiness vs upstream**: `/api/ready` checks the BFF process and the
-  configured session store via `SessionStore.checkHealth()`. The in-memory
-  development store always reports `ok` (so readiness cannot flap), while a
-  future PostgreSQL store must implement a short-timeout ping and can make the
-  route return `503` — TODO(production). `/api/health/upstream` is the explicit
+  configured session store via `SessionStore.checkHealth()`. The PostgreSQL
+  store runs a short-timeout `select 1` and can make the route return `503`; the
+  in-memory fallback always reports `ok` so readiness cannot flap. `/api/health/upstream` is the explicit
   upstream signal; `/api/health` is liveness with a cached snapshot. Load-balancer
   and orchestrator probes should use `/api/ready` (or `/api/health`), never an
   upstream-dependent check.
@@ -289,8 +333,18 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
   `/api/*` read limiter (`RATE_LIMIT_API_MAX_PER_MINUTE`, default 300/min, keyed
   by session login with an IP fallback; health probes exempt). Production
   multi-replica deployments need Redis/Valkey counters so quotas are shared.
-- **Not implemented** (outside this task): PRs/issues/reviews/actions routes,
-  SSE log streaming, search, blame, webhook relay, preferences/persistence.
+- **PR API limits (phase 1)**: inline review comments are not exposed as
+  threads yet (the shared contract only carries `PullReview.commentsCount` and
+  review bodies); checks cover Forgejo commit statuses, not Actions check runs;
+  the diff endpoint is capped at 2 MiB; `GET /pulls` returns the first 50 items
+  (`page` query is accepted); list summaries only include requested reviewers
+  as `pending` (full review states are computed on detail); merged counts are a
+  lower bound beyond 500 closed PRs; detail subresources are fetched with a
+  100-item limit; `GET /api/repos` resolves user-vs-organization owners with a
+  cached `GET /orgs/{owner}` probe (one extra call per distinct owner, cached
+  2 min).
+- **Not implemented** (outside this slice): issue detail routes, Actions
+  routes/SSE, search, blame, webhook relay, preferences/persistence.
 - Activity/notification `href`s are app-relative paths (`/repos/{owner}/{repo}/...`)
   matching the SPA router; they are not Forgejo UI links.
 - **Raw file previews**: `/raw` is download-only by design. Inert raster images

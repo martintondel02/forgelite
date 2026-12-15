@@ -103,3 +103,9 @@ export interface UpstreamStatusResponse {
   forgejoVersion: string | null
   checkedAt: string
 }
+
+/** Response for `GET /api/repos` (newer shared contracts may absorb this). */
+export interface RepoListResponse {
+  items: RepoSummary[]
+  generatedAt: string
+}

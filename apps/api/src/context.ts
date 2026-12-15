@@ -7,6 +7,7 @@ import {
   SessionManager,
   type SessionStore,
 } from './auth/sessions.js'
+import { PostgresSessionStore } from './auth/postgres-store.js'
 import {
   ForgejoClient,
   ForgejoHttpError,
@@ -14,6 +15,7 @@ import {
   type ForgejoIdentity,
 } from './forgejo/client.js'
 import type { ForgejoVersionResponse } from './forgejo/types.js'
+import { OwnerTypeResolver } from './forgejo/owner-type.js'
 import { nonEmptyString } from './forgejo/mappers.js'
 import { APP_VERSION } from './version.js'
 
@@ -45,6 +47,8 @@ export class Services {
   readonly config: Config
   readonly sessions: SessionManager
   readonly oidc: OidcService
+  /** Resolves user-vs-organization owners with a short-lived cache. */
+  readonly ownerTypes = new OwnerTypeResolver()
 
   private readonly logger: FastifyBaseLogger
   private readonly store: SessionStore
@@ -60,7 +64,14 @@ export class Services {
     this.now = deps.now ?? Date.now
     this.forgejoFetch = deps.forgejoFetch ?? globalThis.fetch
 
-    this.store = deps.sessionStore ?? new InMemorySessionStore({ now: this.now })
+    this.store =
+      deps.sessionStore ??
+      (config.databaseUrl
+        ? new PostgresSessionStore({
+            connectionString: config.databaseUrl,
+            now: this.now,
+          })
+        : new InMemorySessionStore({ now: this.now }))
     this.sessions = new SessionManager({
       store: this.store,
       sessionSecret: config.sessionSecret,
@@ -188,7 +199,15 @@ export class Services {
     }
   }
 
-  dispose(): void {
+  /** Bootstrap the configured production store before accepting traffic. */
+  async initialize(): Promise<void> {
+    if (this.store instanceof PostgresSessionStore) {
+      await this.store.initialize()
+    }
+  }
+
+  async dispose(): Promise<void> {
     if (this.store instanceof InMemorySessionStore) this.store.dispose()
+    if (this.store instanceof PostgresSessionStore) await this.store.dispose()
   }
 }

@@ -1,6 +1,8 @@
 import { SignJWT } from 'jose'
+import { buildApp } from '../src/app.js'
 import { loadConfig, type Config } from '../src/config.js'
 import {
+  InMemorySessionStore,
   SessionManager,
   type SessionIdentity,
   type SessionStore,
@@ -199,4 +201,28 @@ export function readSetCookie(setCookies: string[], name: string): string | null
     if (pair.startsWith(`${name}=`)) return pair
   }
   return null
+}
+
+/**
+ * Build the BFF against a fake Forgejo upstream, with an isolated in-memory
+ * session store. Shared by the route test suites.
+ */
+export async function buildTestApp(
+  routes: FakeRoute[],
+  overrides: Record<string, string | undefined> = {},
+): Promise<{
+  app: Awaited<ReturnType<typeof buildApp>>
+  config: Config
+  store: InMemorySessionStore
+  fake: FakeForgejo
+}> {
+  const store = new InMemorySessionStore({ sweepIntervalMs: 0 })
+  const config = testConfig(overrides)
+  const fake = createFakeForgejo(routes)
+  const app = await buildApp({
+    config,
+    deps: { sessionStore: store, forgejoFetch: fake.fetchImpl, oidcFetch: fake.fetchImpl },
+    logger: false,
+  })
+  return { app, config, store, fake }
 }

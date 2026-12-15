@@ -96,6 +96,7 @@ const envSchema = z.object({
   SESSION_ABSOLUTE_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),
   COOKIE_SECURE: booleanish.optional(),
   APP_ORIGIN: z.url().optional(),
+  DATABASE_URL: z.string().trim().min(1).url().optional(),
 
   PUBLIC_GIT_URL: z.url(),
   PUBLIC_SSH_PORT: z.coerce.number().int().min(1).max(65_535).default(22),
@@ -133,6 +134,8 @@ export type Config = {
   sessionAbsoluteTtlMs: number
   cookieSecure: boolean
   appOrigin: string
+  /** PostgreSQL session-store connection string; null keeps the in-memory dev store. */
+  databaseUrl: string | null
   allowedOrigins: string[]
 
   publicGitUrl: string
@@ -220,6 +223,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionAbsoluteTtlMs: raw.SESSION_ABSOLUTE_TTL_HOURS * 3_600_000,
     cookieSecure,
     appOrigin,
+    databaseUrl: raw.DATABASE_URL ?? null,
     allowedOrigins: [...allowedOrigins],
 
     publicGitUrl: stripTrailingSlash(raw.PUBLIC_GIT_URL),

@@ -36,6 +36,11 @@ export type RepoOwner = {
   avatarUrl: string
 }
 
+export type RepoListResponse = {
+  items: RepoSummary[]
+  generatedAt: string
+}
+
 export type RepoSummary = {
   id: number
   owner: RepoOwner

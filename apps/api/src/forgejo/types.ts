@@ -58,8 +58,18 @@ export interface ForgejoCommitListItem {
       email?: string
       date?: string
     } | null
+    committer?: {
+      name?: string
+      email?: string
+      date?: string
+    } | null
+    verification?: {
+      verified?: boolean
+      reason?: string
+    } | null
   } | null
   author?: ForgejoUser | null
+  parents?: Array<{ sha?: string }> | null
 }
 
 export interface ForgejoContentEntry {
@@ -130,4 +140,104 @@ export interface ForgejoVersionResponse {
 
 export interface ForgejoNewNotificationCount {
   new?: number
+}
+
+// ── Pull requests, reviews, comments, checks ────────────────────────────────
+
+export interface ForgejoLabel {
+  id?: number
+  name?: string
+  color?: string
+  description?: string
+}
+
+export interface ForgejoPullRef {
+  ref?: string
+  sha?: string
+  label?: string
+}
+
+export interface ForgejoPullRequest {
+  id?: number
+  number?: number
+  title?: string
+  body?: string
+  state?: string
+  draft?: boolean
+  user?: ForgejoUser | null
+  assignee?: ForgejoUser | null
+  assignees?: ForgejoUser[] | null
+  requested_reviewers?: ForgejoUser[] | null
+  labels?: ForgejoLabel[] | null
+  created_at?: string
+  updated_at?: string
+  closed_at?: string | null
+  merged_at?: string | null
+  merged?: boolean
+  merged_by?: ForgejoUser | null
+  mergeable?: boolean
+  mergeable_state?: string | null
+  base?: ForgejoPullRef | null
+  head?: ForgejoPullRef | null
+  additions?: number
+  deletions?: number
+  changed_files?: number
+  comments?: number
+  html_url?: string
+  diff_url?: string
+  merge_commit_sha?: string | null
+  merged_commit_sha?: string | null
+}
+
+export interface ForgejoPullReview {
+  id?: number
+  user?: ForgejoUser | null
+  reviewer?: ForgejoUser | null
+  body?: string
+  state?: string
+  submitted_at?: string | null
+  commit_id?: string
+  comments_count?: number
+  stale?: boolean
+  official?: boolean
+}
+
+export interface ForgejoIssueComment {
+  id?: number
+  user?: ForgejoUser | null
+  body?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface ForgejoCommitStatus {
+  id?: number
+  status?: string
+  sha?: string
+  context?: string
+  description?: string
+  target_url?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface ForgejoCombinedCommitStatus {
+  state?: string
+  sha?: string
+  total_count?: number
+  statuses?: ForgejoCommitStatus[] | null
+}
+
+export interface ForgejoCreatePullReview {
+  event?: string
+  body?: string
+  commit_id?: string
+}
+
+export interface ForgejoMergePullRequestOption {
+  Do: 'merge' | 'squash' | 'rebase'
+  delete_branch_after_merge?: boolean
+  MergeTitleField?: string
+  MergeMessageField?: string
+  head_commit_id?: string
 }

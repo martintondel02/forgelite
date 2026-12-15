@@ -241,12 +241,52 @@ export class ForgejoClient {
     const url = this.buildUrl(path, query)
     const headers = this.buildHeaders()
     if (accept) headers.Accept = accept
+    return this.execute(path, url, { method: 'GET', headers })
+  }
 
+  /**
+   * Send a JSON body with the same allowlisted headers as reads (plus
+   * Content-Type). Used for review/merge/comment/state mutations; no browser
+   * headers, cookies or OAuth tokens are ever involved.
+   */
+  private async sendJson<T>(
+    method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    path: string,
+    body: unknown,
+    query?: Record<string, ForgejoQueryValue>,
+  ): Promise<T> {
+    const url = this.buildUrl(path, query)
+    const headers = this.buildHeaders()
+    headers['Content-Type'] = 'application/json'
+    const response = await this.execute(path, url, {
+      method,
+      headers,
+      body: JSON.stringify(body ?? {}),
+    })
+    return this.readJson<T>(response)
+  }
+
+  async post<T>(
+    path: string,
+    body: unknown,
+    query?: Record<string, ForgejoQueryValue>,
+  ): Promise<T> {
+    return this.sendJson<T>('POST', path, body, query)
+  }
+
+  async patch<T>(
+    path: string,
+    body: unknown,
+    query?: Record<string, ForgejoQueryValue>,
+  ): Promise<T> {
+    return this.sendJson<T>('PATCH', path, body, query)
+  }
+
+  private async execute(path: string, url: string, init: RequestInit): Promise<Response> {
     let response: Response
     try {
       response = await this.fetchImpl(url, {
-        method: 'GET',
-        headers,
+        ...init,
         // Never follow redirects: a redirect could leak the identity header to
         // an unexpected host. Forgejo API endpoints do not redirect in normal use.
         redirect: 'manual',
@@ -271,7 +311,11 @@ export class ForgejoClient {
 
     if (!response.ok) {
       const body = await this.readErrorBody(response)
-      throw new ForgejoHttpError(response.status, body || response.statusText || 'upstream error', path)
+      throw new ForgejoHttpError(
+        response.status,
+        body || response.statusText || 'upstream error',
+        path,
+      )
     }
 
     return response

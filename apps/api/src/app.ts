@@ -14,6 +14,8 @@ import { registerSessionRoutes } from './routes/session.js'
 import { registerConfigRoutes } from './routes/config.js'
 import { registerDashboardRoutes } from './routes/dashboard.js'
 import { registerRepoRoutes } from './routes/repos.js'
+import { registerPullRoutes } from './routes/pulls.js'
+import { registerActionRoutes } from './routes/actions.js'
 import { registerNotificationRoutes } from './routes/notifications.js'
 import { API_SERVICE_NAME, APP_VERSION } from './version.js'
 
@@ -65,8 +67,9 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   })
 
   const services = new Services(config, { ...options.deps, logger: app.log })
+  await services.initialize()
   app.addHook('onClose', async () => {
-    services.dispose()
+    await services.dispose()
   })
 
   registerSessionPlugin(app, services.sessions)
@@ -80,6 +83,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
   registerConfigRoutes(app, services)
   registerDashboardRoutes(app, services)
   registerRepoRoutes(app, services)
+  registerPullRoutes(app, services)
+  registerActionRoutes(app, services)
   registerNotificationRoutes(app, services)
 
   // Static serving is registered last: it installs the SPA fallback not-found

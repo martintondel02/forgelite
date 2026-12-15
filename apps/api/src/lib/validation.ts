@@ -106,3 +106,48 @@ export function readParam(params: unknown, key: string): string | undefined {
   const value = (params as Record<string, unknown>)[key]
   return typeof value === 'string' ? value : undefined
 }
+
+/** Read and validate the `:owner`/`:repo` route params used by repo-scoped APIs. */
+export function readRepoParams(params: unknown): { owner: string; repo: string } {
+  return {
+    owner: assertOwnerName(readParam(params, 'owner')),
+    repo: assertRepoName(readParam(params, 'repo')),
+  }
+}
+
+/** Build the Forgejo API base path for a repository. */
+export function repoApiPath(owner: string, repo: string): string {
+  return `/repos/${encodePathSegment(owner)}/${encodePathSegment(repo)}`
+}
+
+/** Read and validate the `:number` route param for pull requests/issues. */
+export function readPullNumber(params: unknown): number {
+  const value = readParam(params, 'number')
+  if (value === undefined || !/^\d{1,9}$/.test(value)) {
+    throw new ApiError(400, 'invalid_pull_number', 'The pull request number is not valid.')
+  }
+  const number = Number(value)
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new ApiError(400, 'invalid_pull_number', 'The pull request number is not valid.')
+  }
+  return number
+}
+
+/** Read a positive integer query param with a default and an upper bound. */
+export function readPositiveIntQuery(
+  query: unknown,
+  key: string,
+  options: { fallback: number; max?: number },
+): number {
+  const raw = readQueryString(query, key)
+  if (raw === undefined || raw.trim().length === 0) return options.fallback
+  if (!/^\d{1,9}$/.test(raw.trim())) {
+    throw new ApiError(400, 'invalid_query', `The "${key}" query parameter is not valid.`)
+  }
+  const value = Number.parseInt(raw, 10)
+  if (value < 1) {
+    throw new ApiError(400, 'invalid_query', `The "${key}" query parameter is not valid.`)
+  }
+  const max = options.max ?? Number.MAX_SAFE_INTEGER
+  return Math.min(value, max)
+}
