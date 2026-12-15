@@ -109,3 +109,6 @@ export type HealthResponse = {
   version: string
   upstream: 'ok' | 'degraded' | 'unavailable'
 }
+
+export * from './pulls.js'
+export * from './actions.js'

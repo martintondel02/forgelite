@@ -12,6 +12,10 @@ updates:
           - "@fastify/*"
           - jose
           - zod
+    ignore:
+      # Keep type definitions aligned with the supported Node 24 runtime.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
