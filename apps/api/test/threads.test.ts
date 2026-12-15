@@ -116,6 +116,11 @@ function detailRoutes(): FakeRoute[] {
   return [
     {
       method: 'GET',
+      path: '/api/v1/repos/acme/proj/collaborators/alice/permission',
+      respond: () => jsonResponse({ pull: true, push: true, admin: false }),
+    },
+    {
+      method: 'GET',
       path: '/api/v1/repos/acme/proj/collaborators/dave/permission',
       respond: () => jsonResponse({ pull: true, push: false, admin: false }),
     },
@@ -327,6 +332,26 @@ describe('thread resolve overlay', () => {
     expect(denied.statusCode).toBe(403)
     expect(denied.json()).toMatchObject({ error: { code: 'forbidden' } })
     expect((await overlay.list('acme/proj', 7)).size).toBe(0)
+
+    // A reader cannot self-grant resolve rights by replying first: replies also
+    // require repository write access.
+    const replyDenied = await app.inject({
+      method: 'POST',
+      url: `/api/repos/acme/proj/pulls/7/threads/${newSide.id}/replies`,
+      headers: {
+        cookie: sessionCookieHeader(daveSession),
+        'content-type': 'application/json',
+        'x-csrf-token': daveSession.csrfToken,
+      },
+      payload: {
+        body: 'I should not be able to write this.',
+        path: newSide.path,
+        side: newSide.side,
+        line: newSide.line,
+      },
+    })
+    expect(replyDenied.statusCode).toBe(403)
+    expect(replyDenied.json()).toMatchObject({ error: { code: 'forbidden' } })
     await app.close()
   })
 

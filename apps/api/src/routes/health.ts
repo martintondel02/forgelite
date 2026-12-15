@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import type { HealthResponse } from '@forgelite/shared'
 import type { Services } from '../context.js'
+import { getSession } from '../plugins/session.js'
 import type { ReadyResponse, UpstreamStatusResponse } from '../types.js'
 import { API_SERVICE_NAME, APP_VERSION } from '../version.js'
 
@@ -45,11 +46,14 @@ export function registerHealthRoutes(app: FastifyInstance, services: Services): 
     return body
   })
 
-  app.get('/api/health/upstream', async () => {
+  app.get('/api/health/upstream', async (request) => {
     const state = await services.probeVersion()
+    // Public availability for monitoring, but the exact Forgejo version is
+    // reconnaissance data: only a signed-in operator gets it.
+    const session = getSession(request)
     const body: UpstreamStatusResponse = {
       upstream: state.status,
-      forgejoVersion: state.version,
+      forgejoVersion: session ? state.version : null,
       checkedAt: new Date(state.checkedAt).toISOString(),
     }
     return body

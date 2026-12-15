@@ -121,7 +121,7 @@ describe('health and readiness', () => {
     // The explicit upstream endpoint performs (and caches) the real check.
     const upstream = await app.inject({ method: 'GET', url: '/api/health/upstream' })
     expect(upstream.statusCode).toBe(200)
-    expect(upstream.json()).toMatchObject({ upstream: 'ok', forgejoVersion: '17.0.3' })
+    expect(upstream.json()).toMatchObject({ upstream: 'ok', forgejoVersion: null })
     expect(upstream.json().checkedAt).toMatch(/Z$/)
 
     const cached = await app.inject({ method: 'GET', url: '/api/health' })
@@ -234,6 +234,41 @@ describe('health and readiness', () => {
       headers: { cookie: sessionCookieHeader(other) },
     })
     expect(otherResponse.statusCode).toBe(200)
+    await app.close()
+  })
+
+  it('rate-limits mutating requests separately from reads', async () => {
+    const { app, config, store } = await buildTestApp(
+      [
+        {
+          method: 'PUT',
+          path: '/api/v1/notifications',
+          respond: () => new Response(null, { status: 204 }),
+        },
+      ],
+      { RATE_LIMIT_MUTATION_MAX_PER_MINUTE: '1' },
+    )
+    const session = await createTestSession(config, store)
+    const headers = {
+      cookie: sessionCookieHeader(session),
+      origin: config.appOrigin,
+      'x-csrf-token': session.csrfToken,
+    }
+    const first = await app.inject({
+      method: 'POST',
+      url: '/api/notifications/read-all',
+      headers,
+    })
+    expect(first.statusCode).toBe(204)
+
+    const second = await app.inject({
+      method: 'POST',
+      url: '/api/notifications/read-all',
+      headers,
+    })
+    expect(second.statusCode).toBe(429)
+    expect(second.json()).toMatchObject({ error: { code: 'rate_limited' } })
+    expect(second.headers['retry-after']).toBeDefined()
     await app.close()
   })
 
@@ -856,13 +891,31 @@ describe('auth routes', () => {
     })
     expect(crossSite.statusCode).toBe(403)
 
-    const logout = await app.inject({
+    const noCsrf = await app.inject({
       method: 'POST',
       url: '/auth/logout',
       headers: { cookie: sessionCookieHeader(session), origin: config.appOrigin },
     })
+    expect(noCsrf.statusCode).toBe(403)
+
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: {
+        cookie: sessionCookieHeader(session),
+        origin: config.appOrigin,
+        'x-csrf-token': session.csrfToken,
+      },
+    })
     expect(logout.statusCode).toBe(204)
     expect(store.size()).toBe(0)
+
+    const getLogout = await app.inject({
+      method: 'GET',
+      url: '/auth/logout',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(getLogout.statusCode).toBe(404)
 
     const after = await app.inject({
       method: 'GET',

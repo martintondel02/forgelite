@@ -11,11 +11,11 @@ This page records what was actually exercised while building the foundation. It 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` (web, API, shared) | exit 0 |
-| `npm test` | 341 tests passed (192 API + 149 web; 3 opt-in live-Postgres tests skipped) |
+| `npm test` | 347 tests passed (195 API + 152 web; 3 opt-in live-Postgres tests skipped) |
 | `npm run build` | web + API build successfully; demo SPA is the default local build |
 | `VITE_LIVE_API=true npm run build -w @forgelite/web` | live SPA builds; separate `LiveRoot-*.js` chunk |
 | `python3 deploy/scripts/validate-deployment.py` | 197 checks passed |
-| GitHub Actions CI (`main`) | success: typecheck, 192 API + 149 web tests, demo + live builds, production-image build/smoke, deployment validator |
+| GitHub Actions CI (`main`) | success: typecheck, 195 API + 152 web tests, demo + live builds, production-image build/smoke, deployment validator |
 | Podman production image build | success; live SPA hashed bundle + separate `LiveRoot-*.js` chunk; scoped prod dependencies |
 | Container runtime smoke | user `node` (UID 1000), `/api/health` 200 with upstream unavailable, SPA 200, JSON 404 for unknown API paths |
 
@@ -36,6 +36,16 @@ Verified end to end:
 7. `GET /api/health` / `/api/ready` stayed healthy while the upstream was reachable; `/api/health/upstream` reported the Forgejo version.
 8. A BFF boot against real PostgreSQL 17 created `forgelite_session`, returned `/api/ready` 200 with `sessionStore: "ok"`, and served health while Forgejo was unavailable.
 9. Inline review threads, issues, notification read/unread, and search routes are covered by BFF integration tests. The live Issues, inbox and ⌘K palette were browser-QAed against a temporary mocked BFF (36/36 Issues checks, 15/15 command/inbox checks), including mobile widths and zero console errors.
+
+### Security hardening after independent audit
+
+- Markdown links are restricted to safe app paths and HTTP(S)/mailto; percent-encoded/traversal spellings of `/auth` and `/api` are rejected, and the state-changing `GET /auth/logout` was removed. Logout now requires POST + CSRF.
+- Inline thread resolve and replies require repository write permission; the resolve overlay cannot be self-granted by replying first.
+- Commit-status `target_url` links are coerced to HTTP(S) or single-slash app paths.
+- Mutating routes have a separate per-identity rate limit (default 60/min).
+- `/api/health/upstream` exposes exact Forgejo version only to signed-in sessions and is no longer rate-limit exempt.
+- Issue-list counts are cached per viewer, not shared across identities.
+- `npm audit --omit=dev` reported 0 vulnerabilities.
 
 The disposable instance, browser-equivalent test script, secrets and test data were removed after verification and are not in this repository.
 

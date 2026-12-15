@@ -15,14 +15,7 @@ import { getSession } from './session.js'
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const CSRF_HEADER = 'x-csrf-token'
 
-/**
- * Logout only destroys the caller's own session, so requiring a CSRF token
- * would make the endpoint strictly worse for users (it can be triggered by a
- * cross-site request at most as a nuisance) while adding failure modes for the
- * SPA. It is still origin-checked below. Every other mutating route must pass
- * the CSRF check.
- */
-const CSRF_EXEMPT_PATHS = new Set(['/auth/logout', '/api/auth/logout'])
+const CSRF_EXEMPT_PATHS = new Set<string>()
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",

@@ -286,6 +286,7 @@ services:
       # Global authenticated /api read limiter (per session login, request.ip
       # fallback). Auth routes have their own stricter limiters.
       RATE_LIMIT_API_MAX_PER_MINUTE: ${RATE_LIMIT_API_MAX_PER_MINUTE:-300}
+      RATE_LIMIT_MUTATION_MAX_PER_MINUTE: ${RATE_LIMIT_MUTATION_MAX_PER_MINUTE:-60}
       # Caddy is the only ingress and its address on the isolated proxy network
       # is static. Trust X-Forwarded-For ONLY from that exact address so BFF
       # rate-limit keys use the real client IP and cannot be forged by other

@@ -17,7 +17,7 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 
 ## What is verified locally
 
-- Full monorepo typecheck and build; 341 tests (192 API + 149 web, plus 3 opt-in live-Postgres tests that are skipped without a database); the static deployment validator (197 checks).
+- Full monorepo typecheck and build; 347 tests (195 API + 152 web, plus 3 opt-in live-Postgres tests that are skipped without a database); the static deployment validator (197 checks).
 - Production image build with Podman and a container runtime smoke test.
 - Full OIDC `id_token` login against a real Forgejo 17.0.3 instance, followed by authenticated `/api/session`, dashboard and repository tree/file/raw reads.
 - A real PostgreSQL 17 BFF session store: table bootstrap, readiness 200, durable session records, and opt-in integration tests.

@@ -77,12 +77,12 @@ All routes are same-origin; errors use
 | --- | --- | --- | --- |
 | GET | `/api/health` | public | `HealthResponse` — liveness; returns the **last cached** upstream snapshot and never awaits a probe (safe for a 5 s Docker healthcheck) |
 | GET | `/api/ready` | public | `ReadyResponse` — BFF + `SessionStore.checkHealth()`; `503` only if the configured session store is unhealthy; independent of Forgejo |
-| GET | `/api/health/upstream` | public | `UpstreamStatusResponse` — Forgejo state, version and `checkedAt`; always `200` |
+| GET | `/api/health/upstream` | optional | `UpstreamStatusResponse` — Forgejo availability for anyone; exact `forgejoVersion` only for a signed-in session. Always `200` |
 | GET | `/api/session` | optional | `SessionResponse` — always `200`; includes `user`, `csrfToken`, `instance` when signed in |
 | GET | `/api/config` | public | `ConfigResponse` — clone URLs, public git/SSH settings, feature flags |
 | GET | `/auth/login?returnTo=` | public | `302` to Forgejo authorize; sets signed, short-lived OIDC flow cookie |
 | GET | `/auth/callback` | public | `302` to the validated `returnTo`, or `/?auth_error=<code>` |
-| POST | `/auth/logout` | session | `204`; alias `POST /api/auth/logout`; `GET /auth/logout` supported as a no-JS fallback |
+| POST | `/auth/logout` | session + CSRF | `204`; alias `POST /api/auth/logout`. There is deliberately no state-changing GET logout. |
 | GET | `/api/dashboard` | session | `DashboardResponse` — real totals + recent activity, cached 20 s per user; `activeRuns` is scoped to the 5 most recently updated repos (≤20 runs each) |
 | GET | `/api/notifications` | session | `NotificationsResponse` — inbox + unread count |
 | GET | `/api/repos` | session | `RepoListResponse` — repositories visible to the signed-in user, mapped to `RepoSummary` |

@@ -194,6 +194,27 @@ export function toPullCommit(raw: ForgejoCommitListItem): PullCommit | null {
   return commit
 }
 
+/**
+ * Commit-status `target_url` is repository-writer-controlled and is rendered as
+ * a link. Only HTTP(S) and single-slash app paths are safe link targets; drop
+ * `javascript:`, `data:`, protocol-relative and malformed values instead of
+ * handing an active scheme to the browser.
+ */
+export function safeStatusDetailsUrl(value: unknown): string | null {
+  const raw = nonEmptyString(value)
+  if (raw === null) return null
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return null
+  if (raw.startsWith('/')) {
+    return raw.startsWith('//') || raw.startsWith('/\\') ? null : raw
+  }
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? raw : null
+  } catch {
+    return null
+  }
+}
+
 /** Map Forgejo commit statuses (the `combined status` payload) to `PullCheck[]`. */
 export function toPullChecks(statuses: readonly ForgejoCommitStatus[]): PullCheck[] {
   const checks: PullCheck[] = []
@@ -219,7 +240,7 @@ export function toPullChecks(statuses: readonly ForgejoCommitStatus[]): PullChec
     if (description) check.description = description
     const startedAt = nonEmptyString(status.created_at) ?? nonEmptyString(status.updated_at)
     if (startedAt) check.startedAt = startedAt
-    const detailsUrl = nonEmptyString(status.target_url)
+    const detailsUrl = safeStatusDetailsUrl(status.target_url)
     if (detailsUrl) check.detailsUrl = detailsUrl
     checks.push(check)
   })

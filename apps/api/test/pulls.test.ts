@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PullRequestDetail } from '@forgelite/shared'
 import { parseUnifiedDiff } from '../src/lib/diff.js'
+import { toPullChecks } from '../src/forgejo/pulls-mappers.js'
 import {
   buildTestApp,
   createTestSession,
@@ -832,5 +833,28 @@ describe('PATCH pull state', () => {
     const timelineKinds = (response.json() as PullRequestDetail).timeline.map((item) => item.kind)
     expect(timelineKinds).toContain('closed')
     await app.close()
+  })
+})
+
+describe('commit status details URL safety', () => {
+  it('only exposes HTTP(S) or single-slash app links, never active schemes', () => {
+    const statuses = [
+      { id: 1, context: 'safe-https', status: 'success', target_url: 'https://ci.example.test/run/1' },
+      { id: 2, context: 'safe-path', status: 'success', target_url: '/actions/runs/1' },
+      { id: 3, context: 'js', status: 'success', target_url: 'javascript:alert(1)' },
+      { id: 4, context: 'data', status: 'success', target_url: 'data:text/html,<script>alert(1)</script>' },
+      { id: 5, context: 'protocol-relative', status: 'success', target_url: '//evil.example/run' },
+      { id: 6, context: 'malformed', status: 'success', target_url: 'not a url' },
+    ] as Parameters<typeof toPullChecks>[0]
+    const checks = toPullChecks(statuses)
+    expect(checks.find((check) => check.name === 'safe-https')?.detailsUrl).toBe(
+      'https://ci.example.test/run/1',
+    )
+    expect(checks.find((check) => check.name === 'safe-path')?.detailsUrl).toBe(
+      '/actions/runs/1',
+    )
+    for (const name of ['js', 'data', 'protocol-relative', 'malformed']) {
+      expect(checks.find((check) => check.name === name)?.detailsUrl).toBeUndefined()
+    }
   })
 })

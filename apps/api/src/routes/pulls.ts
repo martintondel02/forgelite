@@ -10,7 +10,6 @@ import type {
   PullRequestListResponse,
   PullRequestSummary,
   PullReviewComment,
-  PullReviewThread,
   ResolvePullThreadResponse,
   RepoSummary,
 } from '@forgelite/shared'
@@ -364,7 +363,7 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
       // Enforce the same class of permission Forgejo's web conversation action
       // uses before writing it: the PR author, a participant in the thread, or
       // a repository collaborator with push/admin permission may resolve.
-      if (!(await canResolveThread(client, owner, repo, session.record.login, detail.author.login, thread))) {
+      if (!(await hasRepoWriteAccess(client, owner, repo, session.record.login))) {
         throw new ApiError(
           403,
           'forbidden',
@@ -434,6 +433,17 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
         )
       }
 
+      // Forgejo 17's COMMENT-review API does not consistently enforce write
+      // access. Require it in the BFF so a read-only participant cannot create
+      // review comments or mutate the conversation.
+      if (!(await hasRepoWriteAccess(client, owner, repo, session.record.login))) {
+        throw new ApiError(
+          403,
+          'forbidden',
+          'You do not have permission to reply in this review conversation.',
+        )
+      }
+
       const comment: ForgejoCreateReviewComment = { path: targetPath, body: body.body }
       if (thread.line > 0) {
         if (thread.side === 'new') comment.new_position = thread.line
@@ -461,23 +471,18 @@ export function registerPullRoutes(app: FastifyInstance, services: Services): vo
 }
 
 /**
- * Resolve authorization for the BFF overlay (Forgejo 17).
- *
- * Allow the pull-request author, a participant in the thread, or a repo
- * collaborator with push/admin. The permission probe is best-effort: on
- * failure we fail closed. It is only reached when the author/participant
- * checks do not already allow the action.
+ * Write authorization for BFF-owned mutations that Forgejo 17 cannot enforce
+ * through an API call (thread resolve overlay) and for thread replies. Resolve
+ * is not a "comment author" action: allowing a read-only participant to resolve
+ * would let a reader hide maintainers' conversations. Require push/admin on the
+ * repository; fail closed on permission-probe errors.
  */
-async function canResolveThread(
+async function hasRepoWriteAccess(
   client: ForgejoClient,
   owner: string,
   repo: string,
   login: string,
-  pullAuthor: string,
-  thread: PullReviewThread,
 ): Promise<boolean> {
-  if (login === pullAuthor) return true
-  if (thread.comments.some((comment) => comment.author.login === login)) return true
   try {
     const permission = await client.get<{ push?: boolean; admin?: boolean }>(
       `${repoApiPath(owner, repo)}/collaborators/${encodeURIComponent(login)}/permission`,

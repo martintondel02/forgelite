@@ -92,7 +92,7 @@ export function rateLimitPreHandler(
  * TODO(production): move the counters to Redis/Valkey so multiple BFF replicas
  * share them (per-process limiting multiplies the effective quota).
  */
-const API_RATE_LIMIT_SKIP_PATHS = new Set(['/api/health', '/api/health/upstream', '/api/ready'])
+const API_RATE_LIMIT_SKIP_PATHS = new Set(['/api/health', '/api/ready'])
 
 export function registerApiRateLimit(app: FastifyInstance, config: Config): void {
   const limiter = new FixedWindowRateLimiter({
@@ -100,17 +100,27 @@ export function registerApiRateLimit(app: FastifyInstance, config: Config): void
     windowMs: 60_000,
     max: config.rateLimitApiMaxPerMinute,
   })
+  const mutationLimiter = new FixedWindowRateLimiter({
+    name: 'api-mutation',
+    windowMs: 60_000,
+    max: config.rateLimitMutationMaxPerMinute,
+  })
 
   app.addHook('preHandler', async (request: FastifyRequest, reply: FastifyReply) => {
-    if (request.method !== 'GET' && request.method !== 'HEAD') return
     const pathname = (request.raw.url ?? request.url).split('?')[0] ?? ''
-    if (!pathname.startsWith('/api/')) return
+    const isRead = request.method === 'GET' || request.method === 'HEAD'
+    const isMutation = !isRead
+    const isApi = pathname.startsWith('/api/')
+    const isLogout = pathname === '/auth/logout' || pathname === '/api/auth/logout'
+    if (!isApi && !isLogout) return
+    const activeLimiter = isMutation ? mutationLimiter : limiter
+    if (isRead && !isApi) return
     if (API_RATE_LIMIT_SKIP_PATHS.has(pathname)) return
 
     const session = getSession(request)
     const key = session ? `login:${session.record.login}` : `ip:${request.ip}`
-    const result = limiter.check(key)
-    reply.header('x-ratelimit-limit', String(limiter.max))
+    const result = activeLimiter.check(key)
+    reply.header('x-ratelimit-limit', String(activeLimiter.max))
     reply.header('x-ratelimit-remaining', String(result.remaining))
     reply.header('x-ratelimit-reset', String(Math.ceil(result.resetAt / 1000)))
     if (!result.allowed) {

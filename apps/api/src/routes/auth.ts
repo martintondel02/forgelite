@@ -193,7 +193,6 @@ export function registerAuthRoutes(app: FastifyInstance, services: Services): vo
   // in spec 5.8. GET is supported as a no-JS fallback for the same session.
   app.post('/auth/logout', logoutHandler)
   app.post('/api/auth/logout', logoutHandler)
-  app.get('/auth/logout', logoutHandler)
 }
 
 function redirectWithAuthError(reply: FastifyReply, code: AuthErrorCode): FastifyReply {

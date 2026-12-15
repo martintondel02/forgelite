@@ -78,6 +78,7 @@ const envSchema = z.object({
     .default('info'),
   TRUST_PROXY: trustProxySchema,
   RATE_LIMIT_API_MAX_PER_MINUTE: z.coerce.number().int().min(1).max(1_000_000).default(300),
+  RATE_LIMIT_MUTATION_MAX_PER_MINUTE: z.coerce.number().int().min(1).max(1_000_000).default(60),
 
   FORGEJO_PUBLIC_URL: z.url(),
   FORGEJO_INTERNAL_URL: z.url(),
@@ -112,6 +113,7 @@ export type Config = {
   /** Fastify trustProxy: boolean or a pinned IP/CIDR of the reverse proxy. */
   trustProxy: boolean | string
   rateLimitApiMaxPerMinute: number
+  rateLimitMutationMaxPerMinute: number
 
   forgejoPublicUrl: string
   forgejoInternalUrl: string
@@ -202,6 +204,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logLevel: raw.LOG_LEVEL,
     trustProxy: raw.TRUST_PROXY,
     rateLimitApiMaxPerMinute: raw.RATE_LIMIT_API_MAX_PER_MINUTE,
+    rateLimitMutationMaxPerMinute: raw.RATE_LIMIT_MUTATION_MAX_PER_MINUTE,
 
     forgejoPublicUrl: stripTrailingSlash(raw.FORGEJO_PUBLIC_URL),
     forgejoInternalUrl: stripTrailingSlash(raw.FORGEJO_INTERNAL_URL),

@@ -6,7 +6,7 @@ Reference Docker Compose deployment for **profile 1 ("ForgeLite Box")** from
 
 - **Caddy 2** — public edge, automatic TLS for the two hostnames, compression,
   security headers, identity-header stripping, `/api` blocked on the Git host.
-  Stock Caddy has **no rate limiter**; the BFF applies an in-memory fixed-window
+  Stock Caddy has **no rate limiter**; the BFF applies in-memory fixed-window
   limiter (stricter limits on auth routes, plus a global authenticated `/api/*`
   read limit) keyed on the client IP that Caddy forwards over an isolated
   network (spec §6.5).
