@@ -2,7 +2,7 @@ import { Skeleton } from './ui';
 
 export function AppSkeleton({ hasRepo }: { hasRepo: boolean }) {
   return (
-    <div className="page-wrap app-skeleton route-enter" aria-busy="true" aria-label="Loading ForgeLite">
+    <div className="page-wrap app-skeleton route-enter" aria-busy="true" aria-label="Loading OpenGit">
       {hasRepo ? (
         <>
           <div className="app-skeleton__masthead">

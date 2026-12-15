@@ -71,8 +71,8 @@ export function safeReturnTo(value: unknown, fallback = '/'): string {
   if (candidate === '/auth' || candidate.startsWith('/auth/')) return fallback
   if (candidate === '/api' || candidate.startsWith('/api/')) return fallback
   try {
-    const parsed = new URL(candidate, 'http://forgelite.invalid')
-    if (parsed.origin !== 'http://forgelite.invalid') return fallback
+    const parsed = new URL(candidate, 'http://opengit.invalid')
+    if (parsed.origin !== 'http://opengit.invalid') return fallback
   } catch {
     return fallback
   }

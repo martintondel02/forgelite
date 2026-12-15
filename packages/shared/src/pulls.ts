@@ -1,7 +1,7 @@
 import type { PullReviewThread } from './threads.js'
 
 /**
- * Pull request review/merge contracts shared by the ForgeLite BFF and SPA.
+ * Pull request review/merge contracts shared by the OpenGit BFF and SPA.
  *
  * These are transport shapes, not Forgejo DTOs. The BFF owns the Forgejo
  * mapping and diff parsing; the web app can render them without knowing which

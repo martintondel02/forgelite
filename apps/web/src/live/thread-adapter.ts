@@ -1,8 +1,8 @@
-import type { PullReviewThread } from '@forgelite/shared';
+import type { PullReviewThread } from '@opengit/shared';
 import type { ReviewComment, ReviewThread } from '../types';
 
 /**
- * Mapping between the BFF inline-thread contracts (`@forgelite/shared`) and
+ * Mapping between the BFF inline-thread contracts (`@opengit/shared`) and
  * the prototype's `ReviewThread` model. Pure and unit-tested with Node's
  * native runner.
  */

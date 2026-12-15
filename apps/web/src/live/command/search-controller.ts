@@ -1,4 +1,4 @@
-import type { SearchResponse } from '@forgelite/shared';
+import type { SearchResponse } from '@opengit/shared';
 
 /**
  * Framework-free debounced search controller.

@@ -1,8 +1,8 @@
 # =============================================================================
-# ForgeLite reference edge configuration (spec Appendix B, two-host default)
+# OpenGit reference edge configuration (spec Appendix B, two-host default)
 # =============================================================================
 #
-#   https://APP_HOST  -> ForgeLite SPA + BFF (web:8787): /api/*, /auth/*, SPA
+#   https://APP_HOST  -> OpenGit SPA + BFF (web:8787): /api/*, /auth/*, SPA
 #   https://GIT_HOST  -> Forgejo Git smart HTTP, LFS, OAuth login/authorize.
 #                        /api/* is blocked: Forgejo's API is never public.
 #
@@ -15,7 +15,7 @@
 # ACME_EMAIL.
 #
 # Stock Caddy has no built-in rate limiter. Do NOT claim edge-level rate
-# limiting here: the ForgeLite BFF applies an in-memory fixed-window limiter
+# limiting here: the OpenGit BFF applies an in-memory fixed-window limiter
 # (strict limits on auth routes, plus a global authenticated /api/* read limit)
 # keyed on the client IP forwarded from this Caddy over the isolated proxy
 # network (spec §6.5). Add a WAF/plugin only if you need edge-level limits.
@@ -27,7 +27,7 @@
 }
 
 # -----------------------------------------------------------------------------
-# App host: ForgeLite SPA + BFF.
+# App host: OpenGit SPA + BFF.
 # -----------------------------------------------------------------------------
 {$APP_HOST} {
 	encode zstd gzip

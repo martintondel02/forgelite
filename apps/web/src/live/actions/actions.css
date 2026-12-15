@@ -1,5 +1,5 @@
 /* ==================================================================
-   ForgeLite · live Actions read slice
+   OpenGit · live Actions read slice
    Supplementary styles for `src/live/actions/`. Everything here layers on
    top of the existing `ops-*` (Actions) and `live-*` (live shell) classes and
    uses design-system tokens only, so both themes stay intact.

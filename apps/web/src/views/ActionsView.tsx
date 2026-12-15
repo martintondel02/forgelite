@@ -454,7 +454,7 @@ function RunList({ repo }: { repo: Repo }) {
           <EmptyState
             icon={Workflow}
             title="No workflow runs on this repository yet"
-            body="ForgeLite discovers workflow files in .forgelite/workflows/ on every push. Add a starter pipeline and the next push will appear here with live logs."
+            body="OpenGit discovers workflow files in .opengit/workflows/ on every push. Add a starter pipeline and the next push will appear here with live logs."
             actions={
               <>
                 <Button variant="primary" onClick={() => setStarterOpen(true)}>
@@ -761,11 +761,11 @@ function StarterWorkflowModal({ open, onClose, repo }: { open: boolean; onClose:
       open={open}
       onClose={onClose}
       size="lg"
-      title="Starter workflow for ForgeLite Actions"
-      description="Commit this file to .forgelite/workflows/ci.yml. ForgeLite validates the schema on push and queues the first run automatically."
+      title="Starter workflow for OpenGit Actions"
+      description="Commit this file to .opengit/workflows/ci.yml. OpenGit validates the schema on push and queues the first run automatically."
       footer={
         <>
-          <span className="modal-footer__hint">.forgelite/workflows/ci.yml</span>
+          <span className="modal-footer__hint">.opengit/workflows/ci.yml</span>
           <CopyButton value={STARTER_WORKFLOW} label="Copy starter workflow" copiedLabel="Workflow copied" showLabel />
           <Button variant="primary" onClick={onClose}>
             Done
@@ -806,7 +806,7 @@ function RunDetail({ repo, runId }: { repo: Repo; runId: string }) {
   const { runs, setRuns, navigate, pushToast } = useApp();
   const [openJobs, setOpenJobs] = useState<Set<string>>(() => new Set());
   const [openSteps, setOpenSteps] = useState<Set<string>>(() => new Set());
-  const [autoFollow, setAutoFollow] = useStoredState('forgelite.ops.autoFollowLogs', true);
+  const [autoFollow, setAutoFollow] = useStoredState('opengit.ops.autoFollowLogs', true);
   const [simulation, setSimulation] = useState<ActiveSimulation | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const simulatingRef = useRef(false);
@@ -1042,7 +1042,7 @@ function RunDetail({ repo, runId }: { repo: Repo; runId: string }) {
             .join('\n\n'),
       )
       .join('\n\n');
-    const body = `ForgeLite run #${run.number} — ${run.title}\n${repo.owner}/${repo.name} · ${run.branch} · ${run.shortSha} · attempt ${run.attempt}\n\n${content}\n`;
+    const body = `OpenGit run #${run.number} — ${run.title}\n${repo.owner}/${repo.name} · ${run.branch} · ${run.shortSha} · attempt ${run.attempt}\n\n${content}\n`;
     const blob = new Blob([body], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');

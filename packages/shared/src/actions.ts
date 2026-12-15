@@ -1,5 +1,5 @@
 /**
- * Forgejo Actions workflow-run and log contracts for the ForgeLite SPA.
+ * Forgejo Actions workflow-run and log contracts for the OpenGit SPA.
  * The BFF maps Forgejo's ActionRun/ActionRunJob DTOs into these shapes.
  */
 

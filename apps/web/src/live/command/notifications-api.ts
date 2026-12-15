@@ -13,7 +13,7 @@ import { appRelativeHref } from './app-href.ts';
  * same-origin session cookie and the in-memory CSRF token, and failures are
  * normalised to `ApiError` before they reach the inbox UI.
  *
- * The BFF types live in the API workspace, not in `@forgelite/shared`, so the
+ * The BFF types live in the API workspace, not in `@opengit/shared`, so the
  * transport shape is mirrored here (as instructed) instead of importing
  * server-internal modules into the browser bundle.
  */
@@ -47,7 +47,7 @@ const NOTIFICATION_THREADS_PATH = '/api/notifications/threads';
  * update without polling. The inbox optimistically computes the new unread
  * count and includes it when it is known.
  */
-export const NOTIFICATIONS_CHANGED_EVENT = 'forgelite:live-notifications-changed';
+export const NOTIFICATIONS_CHANGED_EVENT = 'opengit:live-notifications-changed';
 
 export interface NotificationsChangedDetail {
   unreadCount?: number;

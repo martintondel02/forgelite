@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import type { ForgeLiteUser } from '@forgelite/shared'
+import type { OpenGitUser } from '@opengit/shared'
 
 /**
  * Server-side session storage.
@@ -50,8 +50,8 @@ export interface CookieOptions {
   maxAge: number
 }
 
-export const SESSION_COOKIE_BASE = 'forgelite_session'
-export const OIDC_FLOW_COOKIE_BASE = 'forgelite_oidc'
+export const SESSION_COOKIE_BASE = 'opengit_session'
+export const OIDC_FLOW_COOKIE_BASE = 'opengit_oidc'
 
 /** __Host- prefixed cookies require Secure + Path=/ and are never sent to subdomains. */
 export function sessionCookieName(secure: boolean): string {
@@ -79,7 +79,7 @@ export function hashCsrfToken(token: string): string {
  * without storing plaintext. It is domain-separated from cookie signing.
  */
 export function deriveCsrfToken(sessionSecret: string, sessionId: string): string {
-  return createHmac('sha256', sessionSecret).update(`forgelite:csrf:${sessionId}`).digest('base64url')
+  return createHmac('sha256', sessionSecret).update(`opengit:csrf:${sessionId}`).digest('base64url')
 }
 
 export function timingSafeEqualString(left: string, right: string): boolean {
@@ -259,8 +259,8 @@ export class SessionManager {
   }
 }
 
-/** Map a stored session identity to the public ForgeLite user contract. */
-export function sessionUser(identity: SessionIdentity): ForgeLiteUser {
+/** Map a stored session identity to the public OpenGit user contract. */
+export function sessionUser(identity: SessionIdentity): OpenGitUser {
   return {
     login: identity.login,
     name: identity.name,

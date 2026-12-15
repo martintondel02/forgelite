@@ -1,6 +1,6 @@
 # Runbook: local development
 
-Run Forgejo, the ForgeLite BFF and the ForgeLite web app locally **without
+Run Forgejo, the OpenGit BFF and the OpenGit web app locally **without
 Docker**, using the Node.js toolchain and a Forgejo binary. This mirrors the
 production topology closely enough to develop login, sessions and the Forgejo
 API adapter:
@@ -34,7 +34,7 @@ its API port. Production trusts only the BFF's fixed container address.
 - `openssl` for secrets.
 
 ```bash
-cd /path/to/forgelite        # repository root
+cd /path/to/opengit        # repository root
 npm install                  # installs all workspaces
 node --version               # must be v24.x
 forgejo --version            # must be 17.x for parity with deploy/compose.yaml
@@ -44,11 +44,11 @@ forgejo --version            # must be 17.x for parity with deploy/compose.yaml
 
 ## 2. Run a local Forgejo
 
-State stays under `.forgelite-data/` (already git-ignored).
+State stays under `.opengit-data/` (already git-ignored).
 
 ```bash
 REPO="$(pwd)"
-FORGEJO_DIR="$REPO/.forgelite-data/forgejo"
+FORGEJO_DIR="$REPO/.opengit-data/forgejo"
 mkdir -p "$FORGEJO_DIR/custom/conf" "$FORGEJO_DIR/data" "$FORGEJO_DIR/log"
 
 # Generate stable local secrets once.
@@ -65,9 +65,9 @@ Create `$FORGEJO_DIR/custom/conf/app.ini` (replace the three `REPLACE_…`
 values and `YOUR_LOGIN` with your OS user from `whoami`):
 
 ```ini
-APP_NAME = ForgeLite Dev
+APP_NAME = OpenGit Dev
 RUN_USER = YOUR_LOGIN
-WORK_PATH = /absolute/path/to/repo/.forgelite-data/forgejo
+WORK_PATH = /absolute/path/to/repo/.opengit-data/forgejo
 
 [server]
 PROTOCOL = http
@@ -108,8 +108,8 @@ LEVEL = Info
 Start Forgejo in its own terminal:
 
 ```bash
-GITEA_WORK_DIR="$REPO/.forgelite-data/forgejo" \
-GITEA_APP_INI="$REPO/.forgelite-data/forgejo/custom/conf/app.ini" \
+GITEA_WORK_DIR="$REPO/.opengit-data/forgejo" \
+GITEA_APP_INI="$REPO/.opengit-data/forgejo/custom/conf/app.ini" \
   forgejo web
 ```
 
@@ -117,8 +117,8 @@ Create the administrator (in the same terminal, after the server is up; a
 second shell with the same two environment variables works too):
 
 ```bash
-GITEA_WORK_DIR="$REPO/.forgelite-data/forgejo" \
-GITEA_APP_INI="$REPO/.forgelite-data/forgejo/custom/conf/app.ini" \
+GITEA_WORK_DIR="$REPO/.opengit-data/forgejo" \
+GITEA_APP_INI="$REPO/.opengit-data/forgejo/custom/conf/app.ini" \
   forgejo admin user create --admin \
     --username forgeadmin \
     --email forgeadmin@example.com \
@@ -150,7 +150,7 @@ Sign in at <http://localhost:3000> and confirm the instance is healthy.
 > state cookie or fails the redirect-URI check — the most common local login
 > failure.
 
-> ForgeLite uses **id_token-only** login: the OAuth callback verifies the
+> OpenGit uses **id_token-only** login: the OAuth callback verifies the
 > `id_token`, reads the username, then discards the access/refresh tokens
 > (spec §5.5). All Forgejo API calls use the reverse-proxy identity, not the
 > OAuth token. If the callback reports a missing/invalid id_token, check the
@@ -162,11 +162,11 @@ Sign in at <http://localhost:3000> and confirm the instance is healthy.
 ## 3. Run the BFF
 
 Create a git-ignored env file for your shell (e.g.
-`.forgelite-data/api.env`) and export it. Variable names match the production
+`.opengit-data/api.env`) and export it. Variable names match the production
 image and `deploy/compose.yaml`:
 
 ```bash
-cat > "$REPO/.forgelite-data/api.env" <<'EOF'
+cat > "$REPO/.opengit-data/api.env" <<'EOF'
 export NODE_ENV=development
 export PORT=8787
 export FORGEJO_PUBLIC_URL=http://localhost:3000
@@ -180,16 +180,16 @@ export PUBLIC_GIT_URL=http://localhost:3000
 export PUBLIC_SSH_PORT=2222
 # Optional: PostgreSQL-backed sessions. Without DATABASE_URL the BFF uses its
 # in-memory store (a restart signs you out). The production Compose stack always
-# sets this via the forgelite_database_url secret.
-# export DATABASE_URL=postgres://forgelite_app:YOUR_PASSWORD@127.0.0.1:5432/forgelite
+# sets this via the opengit_database_url secret.
+# export DATABASE_URL=postgres://opengit_app:YOUR_PASSWORD@127.0.0.1:5432/opengit
 EOF
 
 # The OAuth app must be registered with exactly this redirect URI
 # (http://127.0.0.1:5173/auth/callback), and the browser must use
 # http://127.0.0.1:5173 (not localhost) so the session cookie origin matches.
 # Fill in the OAuth values and a real SESSION_SECRET, then:
-$EDITOR "$REPO/.forgelite-data/api.env"
-set -a; . "$REPO/.forgelite-data/api.env"; set +a
+$EDITOR "$REPO/.opengit-data/api.env"
+set -a; . "$REPO/.opengit-data/api.env"; set +a
 
 npm run dev:api          # tsx watch apps/api/src/server.ts, listens on :8787
 ```
@@ -217,7 +217,7 @@ curl -sS -H 'X-WEBAUTH-USER: admin' http://127.0.0.1:3000/api/v1/user
 restarting it signs you out. Set `DATABASE_URL` to a local PostgreSQL database
 to use the durable Postgres store instead (the BFF owns its schema
 initialisation). If you want the same database/role the Compose stack creates,
-run `deploy/postgres/init/01-create-forgelite-db.sh` against your local server or
+run `deploy/postgres/init/01-create-opengit-db.sh` against your local server or
 create the role/database manually, then use that URL. `/api/ready` returns `503`
 when the configured session store cannot be reached.
 
@@ -237,7 +237,7 @@ Vite proxies `/api` and `/auth` to `http://127.0.0.1:8787`
 (`apps/web/vite.config.ts`), so the browser sees a single origin and
 same-origin session cookies work.
 
-Open <http://127.0.0.1:5173>, click **Continue with ForgeLite**, sign in on
+Open <http://127.0.0.1:5173>, click **Continue with OpenGit**, sign in on
 Forgejo as `forgeadmin`, and you should land back on the live dashboard at
 `http://127.0.0.1:5173/` (the BFF redirects to the app origin derived from
 `OIDC_REDIRECT_URI`). Signing out calls the
@@ -252,14 +252,14 @@ Demo mode remains available by removing `apps/web/.env.local` (or setting
 
 ```bash
 # Create a normal user in Forgejo (registration is disabled in production).
-GITEA_WORK_DIR="$REPO/.forgelite-data/forgejo" \
-GITEA_APP_INI="$REPO/.forgelite-data/forgejo/custom/conf/app.ini" \
+GITEA_WORK_DIR="$REPO/.opengit-data/forgejo" \
+GITEA_APP_INI="$REPO/.opengit-data/forgejo/custom/conf/app.ini" \
   forgejo admin user create --username alice --email alice@example.com \
     --password 'choose-a-strong-local-password'
 ```
 
 - **Personal access tokens (PATs):** Forgejo → user settings → Applications →
-  Access Tokens. Use them for Git-over-HTTPS or scripts — not for the ForgeLite
+  Access Tokens. Use them for Git-over-HTTPS or scripts — not for the OpenGit
   browser, which uses server-side sessions and reverse-proxy identity only.
   Tokens are revealed once; never commit them.
 - **Service account:** optional, non-admin, only for system tasks without a user

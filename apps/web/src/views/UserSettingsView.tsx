@@ -115,7 +115,7 @@ function generatePatValue(): string {
 export function UserSettingsView({ section }: UserSettingsViewProps) {
   const { currentUser, theme, setTheme } = useApp();
   const sectionId: SectionId = (SECTIONS.find((item) => item.id === section)?.id ?? 'profile') as SectionId;
-  const [profile] = useStoredState<ProfileState>('forgelite.userProfile', {
+  const [profile] = useStoredState<ProfileState>('opengit.userProfile', {
     name: currentUser.name,
     bio: currentUser.bio ?? '',
     company: currentUser.company ?? '',
@@ -173,7 +173,7 @@ export function UserSettingsView({ section }: UserSettingsViewProps) {
             <Laptop />
             <span>
               Signed in on <strong>forge.nimbus.dev</strong> · {theme === 'dark' ? 'dark' : 'light'} theme ·
-              ForgeLite {instanceInfo.version} (self-hosted)
+              OpenGit {instanceInfo.version} (self-hosted)
             </span>
           </div>
         </aside>
@@ -203,7 +203,7 @@ function ChevronRightIcon() {
 
 function ProfileSection() {
   const { currentUser, pushToast } = useApp();
-  const [stored, setStored] = useStoredState<ProfileState>('forgelite.userProfile', {
+  const [stored, setStored] = useStoredState<ProfileState>('opengit.userProfile', {
     name: currentUser.name,
     bio: currentUser.bio ?? '',
     company: currentUser.company ?? '',
@@ -236,7 +236,7 @@ function ProfileSection() {
     setStored(draft);
     pushToast({
       title: 'Profile saved',
-      description: 'Your public profile is visible to everyone on this ForgeLite instance.',
+      description: 'Your public profile is visible to everyone on this OpenGit instance.',
       variant: 'success',
     });
   }
@@ -379,7 +379,7 @@ function ProfileSection() {
         open={avatarOpen}
         onClose={() => setAvatarOpen(false)}
         title="Change profile picture"
-        description="ForgeLite generates avatars from your initials and a hue. Pick a hue that reads well in both themes."
+        description="OpenGit generates avatars from your initials and a hue. Pick a hue that reads well in both themes."
         footer={
           <>
             <span className="modal-footer__hint">Hue {avatarHue}°</span>
@@ -445,9 +445,9 @@ function ProfileSection() {
 
 function AppearanceSection() {
   const { theme, setTheme, pushToast } = useApp();
-  const [reduceMotion, setReduceMotion] = useStoredState('forgelite.reduceMotion', false);
-  const [density, setDensity] = useStoredState<'comfortable' | 'compact'>('forgelite.density', 'comfortable');
-  const [followSystem, setFollowSystem] = useStoredState('forgelite.followSystemTheme', false);
+  const [reduceMotion, setReduceMotion] = useStoredState('opengit.reduceMotion', false);
+  const [density, setDensity] = useStoredState<'comfortable' | 'compact'>('opengit.density', 'comfortable');
+  const [followSystem, setFollowSystem] = useStoredState('opengit.followSystemTheme', false);
 
   useEffect(() => {
     document.documentElement.dataset.reduceMotion = reduceMotion ? 'true' : 'false';
@@ -482,7 +482,7 @@ function AppearanceSection() {
         <div>
           <h1 className="ops-settings-head__title">Appearance</h1>
           <p className="ops-settings-head__desc">
-            Tune how the ForgeLite shell reads. Preferences apply immediately and are stored on this device.
+            Tune how the OpenGit shell reads. Preferences apply immediately and are stored on this device.
           </p>
         </div>
         <Badge variant="muted">{theme === 'dark' ? 'Dark active' : 'Light active'}</Badge>
@@ -546,12 +546,12 @@ function AppearanceSection() {
 
       <SettingsCard
         title="Motion and density"
-        description="ForgeLite respects reduced motion at the operating-system level too."
+        description="OpenGit respects reduced motion at the operating-system level too."
       >
         <div className="ops-toggle-list">
           <ToggleRow
             title="Reduce motion"
-            description="Disable overlay, toast and route transitions across every ForgeLite surface."
+            description="Disable overlay, toast and route transitions across every OpenGit surface."
             checked={reduceMotion}
             onChange={(next) => {
               setReduceMotion(next);
@@ -622,7 +622,7 @@ function AppearanceSection() {
 
 function NotificationsSection() {
   const { pushToast } = useApp();
-  const [prefs, setPrefs] = useStoredState<DeliveryPrefs>('forgelite.notificationPrefs', {
+  const [prefs, setPrefs] = useStoredState<DeliveryPrefs>('opengit.notificationPrefs', {
     email: true,
     participating: true,
     mentions: true,
@@ -664,7 +664,7 @@ function NotificationsSection() {
         <div className="ops-toggle-list">
           <ToggleRow
             title="Enable email notifications"
-            description="Master switch for every email ForgeLite sends you."
+            description="Master switch for every email OpenGit sends you."
             checked={prefs.email}
             onChange={(next) => update('email', next)}
           />
@@ -729,7 +729,7 @@ function NotificationsSection() {
 
       <SettingsCard
         title="Delivery schedule"
-        description="How often ForgeLite batches non-urgent email."
+        description="How often OpenGit batches non-urgent email."
       >
         <div className="ops-toggle-row">
           <div className="ops-toggle-row__copy">
@@ -938,7 +938,7 @@ function TokensSection() {
         </div>
         <div className="spacer" />
         <span className="ops-muted">
-          <Shield /> Token values are hashed with Argon2id at rest. ForgeLite can only show them once.
+          <Shield /> Token values are hashed with Argon2id at rest. OpenGit can only show them once.
         </span>
       </div>
 
@@ -1041,7 +1041,7 @@ function TokensSection() {
         description={
           step === 'form'
             ? 'Choose a name that tells future-you where the token is used, then grant only the scopes the integration needs.'
-            : 'This is the only time ForgeLite will display the token. Store it in your password manager or CI secret store.'
+            : 'This is the only time OpenGit will display the token. Store it in your password manager or CI secret store.'
         }
         footer={
           step === 'form' ? (
@@ -1155,7 +1155,7 @@ function TokensSection() {
               <div>
                 <strong>Copy this token now — it will not be shown again.</strong>
                 <span>
-                  ForgeLite stores only an Argon2id hash. If you lose the value, revoke the token and create a
+                  OpenGit stores only an Argon2id hash. If you lose the value, revoke the token and create a
                   new one.
                 </span>
               </div>
@@ -1171,7 +1171,7 @@ function TokensSection() {
               </div>
             </div>
             <div className="ops-token-example">
-              <span className="ops-muted">Use it with the ForgeLite API</span>
+              <span className="ops-muted">Use it with the OpenGit API</span>
               <pre className="mono">{`curl -H "Authorization: Bearer ${revealed ? rawToken : '<token>'}" \\
   https://forge.nimbus.dev/api/v1/user`}</pre>
             </div>

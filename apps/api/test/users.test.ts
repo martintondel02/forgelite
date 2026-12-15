@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ForgeLiteUserProfile } from '@forgelite/shared'
+import type { OpenGitUserProfile } from '@opengit/shared'
 import {
   buildTestApp,
   createTestSession,
@@ -105,7 +105,7 @@ describe('public user profile', () => {
       headers: { cookie: sessionCookieHeader(session) },
     })
     expect(response.statusCode).toBe(200)
-    const profile = response.json() as ForgeLiteUserProfile
+    const profile = response.json() as OpenGitUserProfile
 
     expect(profile.user).toEqual({
       login: 'alice',
@@ -151,7 +151,7 @@ describe('public user profile', () => {
       headers: { cookie: sessionCookieHeader(session) },
     })
     expect(response.statusCode).toBe(200)
-    const profile = response.json() as ForgeLiteUserProfile
+    const profile = response.json() as OpenGitUserProfile
     expect(profile.user).toMatchObject({
       login: 'bob',
       name: 'Bob Example',

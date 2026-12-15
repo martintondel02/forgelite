@@ -7,7 +7,7 @@
  * value never enters a response and is never logged.
  */
 
-import type { RepositoryWebhook } from '@forgelite/shared'
+import type { RepositoryWebhook } from '@opengit/shared'
 import { nonEmptyString } from './mappers.js'
 
 /** Raw `Hook` from `GET/POST/PATCH /repos/{owner}/{repo}/hooks`. */

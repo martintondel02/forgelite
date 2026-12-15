@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Moon, RotateCw, Sun, WifiOff } from 'lucide-react';
 import { Button, IconButton, Spinner } from '../components/ui';
 import { errorMessage } from './api';
-import { ForgeMark } from './identity';
+import { OpenGitMark } from './identity';
 import { LiveSessionProvider, useLiveSession } from './session';
 import { LoginView } from './LoginView';
 import { LiveShell } from './LiveShell';
@@ -33,12 +33,12 @@ function LiveRootFrame({
 
   const title =
     session.status === 'authenticated'
-      ? 'ForgeLite · Live'
+      ? 'OpenGit · Live'
       : session.status === 'unauthenticated'
-        ? 'ForgeLite · Sign in'
+        ? 'OpenGit · Sign in'
         : session.status === 'error'
-          ? 'ForgeLite · Connection error'
-          : 'ForgeLite · Connecting';
+          ? 'OpenGit · Connection error'
+          : 'OpenGit · Connecting';
   useEffect(() => {
     document.title = title;
   }, [title]);
@@ -76,10 +76,10 @@ function BootChrome({
     <header className="live-boot__top">
       <span className="brand">
         <span className="brand__mark">
-          <ForgeMark />
+          <OpenGitMark />
         </span>
         <span className="brand__word">
-          Forge<span>Lite</span>
+          Open<span>Git</span>
         </span>
       </span>
       <IconButton
@@ -106,7 +106,7 @@ function LiveBootSplash({
       <div className="live-boot__center">
         <Spinner className="live-boot__spinner" />
         <h1 className="live-boot__title">Connecting to your forge</h1>
-        <p className="live-boot__label">Checking the live ForgeLite session…</p>
+        <p className="live-boot__label">Checking the live OpenGit session…</p>
         <span className="live-boot__endpoint mono">GET /api/session</span>
       </div>
       <p className="live-boot__foot">
@@ -138,7 +138,7 @@ function LiveBootError({
         <span className="live-state__icon live-state__icon--danger">
           <WifiOff />
         </span>
-        <h1 className="live-state__title">Can’t reach the ForgeLite API</h1>
+        <h1 className="live-state__title">Can’t reach the OpenGit API</h1>
         <p className="live-state__body">{errorMessage(error)}</p>
         <div className="live-state__actions">
           <Button variant="primary" loading={retrying} onClick={onRetry}>

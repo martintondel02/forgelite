@@ -120,7 +120,7 @@ export class ForgejoClient {
     this.identity = config.identity ?? null
     this.timeoutMs = config.timeoutMs ?? 8_000
     this.fetchImpl = config.fetchImpl ?? globalThis.fetch
-    this.userAgent = config.userAgent ?? 'ForgeLite-BFF'
+    this.userAgent = config.userAgent ?? 'OpenGit-BFF'
 
     if (this.identity) {
       // Fail closed on header-injection-shaped logins before any request.

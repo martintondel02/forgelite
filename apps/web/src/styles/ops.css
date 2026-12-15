@@ -1,5 +1,5 @@
 /* ==================================================================
-   ForgeLite — Ops surfaces
+   OpenGit — Ops surfaces
    Actions, repository settings, user settings and self-hosted instance
    admin. Namespaced under .ops-* and .admin-* so the shared shell stays
    untouched. Every colour is a design-system token so both themes hold.

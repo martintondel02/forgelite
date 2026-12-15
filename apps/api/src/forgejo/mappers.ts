@@ -1,11 +1,11 @@
 import type {
   ActivityItem,
   FileResponse,
-  ForgeLiteUser,
+  OpenGitUser,
   RepoOwner,
   RepoSummary,
   TreeEntry,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import type {
   BranchInfo,
   CommitInfo,
@@ -41,10 +41,10 @@ export function nonEmptyString(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
-export function toForgeLiteUser(
+export function toOpenGitUser(
   user: ForgejoUser | null | undefined,
   fallback?: { login?: string; name?: string; email?: string; avatarUrl?: string },
-): ForgeLiteUser {
+): OpenGitUser {
   const login = nonEmptyString(user?.login) ?? nonEmptyString(fallback?.login) ?? 'unknown'
   const name = nonEmptyString(user?.full_name) ?? nonEmptyString(fallback?.name) ?? login
   const email = nonEmptyString(user?.email) ?? nonEmptyString(fallback?.email)
@@ -246,7 +246,7 @@ export function toActivityFromIssue(
   return {
     id: `issue:${fullName}#${number}`,
     kind,
-    actor: toForgeLiteUser(raw.user ?? null),
+    actor: toOpenGitUser(raw.user ?? null),
     repo: fullName,
     title,
     detail: `#${number} · ${isPull ? 'pull request' : 'issue'}`,
@@ -270,7 +270,7 @@ export function toActivityFromCommit(
   return {
     id: `commit:${fullName}@${sha}`,
     kind: 'commit',
-    actor: toForgeLiteUser(raw.author ?? null, {
+    actor: toOpenGitUser(raw.author ?? null, {
       login: nonEmptyString(raw.commit?.author?.name) ?? 'unknown',
       name: nonEmptyString(raw.commit?.author?.name) ?? 'unknown',
       email: nonEmptyString(raw.commit?.author?.email) ?? undefined,
@@ -300,7 +300,7 @@ export function toActivityFromRun(
   return {
     id: `run:${fullName}#${runId}`,
     kind: 'run',
-    actor: toForgeLiteUser(actor),
+    actor: toOpenGitUser(actor),
     repo: fullName,
     title,
     detail: event ? `${event} · ${status}` : status,

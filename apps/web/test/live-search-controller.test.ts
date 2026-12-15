@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { SearchResponse, SearchResult } from '@forgelite/shared';
+import type { SearchResponse, SearchResult } from '@opengit/shared';
 import {
   MIN_SEARCH_LENGTH,
   SEARCH_DEBOUNCE_MS,

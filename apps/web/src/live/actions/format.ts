@@ -4,12 +4,12 @@ import type {
   WorkflowRunStatus,
   WorkflowRunSummary,
   WorkflowStep,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 
 /**
  * Pure presentation mappers for the live Actions screen.
  *
- * This module is deliberately free of React, DOM and `@forgelite/shared`
+ * This module is deliberately free of React, DOM and `@opengit/shared`
  * runtime values so Node's native test runner can import it without a build
  * step. Everything here maps BFF contract data to labels/styles; nothing
  * invents data the API did not return.

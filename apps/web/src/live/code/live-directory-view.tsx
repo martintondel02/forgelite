@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { CornerUpLeft, FolderOpen } from 'lucide-react';
-import type { TreeEntry } from '@forgelite/shared';
+import type { TreeEntry } from '@opengit/shared';
 import { Button } from '../../components/ui';
 import { FileIcon } from '../../components/code/FileIcon';
 import {

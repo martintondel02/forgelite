@@ -1,4 +1,4 @@
-import type { FileResponse, RepoSummary, TreeResponse } from '@forgelite/shared';
+import type { FileResponse, RepoSummary, TreeResponse } from '@opengit/shared';
 import { apiRequest } from '../api.ts';
 
 /**
@@ -12,7 +12,7 @@ import { apiRequest } from '../api.ts';
  * - `GET /api/repos/:owner/:repo/raw?ref=&path=` -> bytes (download only)
  *
  * `RepoOverviewResponse` is currently a BFF-local DTO (`apps/api/src/types.ts`)
- * and is mirrored here until it moves into `@forgelite/shared`. Tree, file and
+ * and is mirrored here until it moves into `@opengit/shared`. Tree, file and
  * repo summaries come from the shared contract.
  */
 

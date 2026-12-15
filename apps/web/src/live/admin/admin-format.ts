@@ -4,7 +4,7 @@ import type {
   AdminRunnerSummary,
   AdminUserListResponse,
   AdminUserSummary,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 
 /**
  * Pure mapping for the live admin slice.

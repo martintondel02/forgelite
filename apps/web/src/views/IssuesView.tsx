@@ -273,7 +273,7 @@ export function IssuesView({ repoId }: { repoId: string }) {
       <div className="issues-footer-note">
         <CircleDot />
         <span>
-          Issues are local to this ForgeLite instance. The current signed-in account is{' '}
+          Issues are local to this OpenGit instance. The current signed-in account is{' '}
           <span className="mono">@{currentUser.login}</span>.
         </span>
       </div>

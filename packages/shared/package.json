@@ -1,9 +1,9 @@
 {
-  "name": "@forgelite/shared",
+  "name": "@opengit/shared",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.6.0",
   "type": "module",
-  "description": "Shared ForgeLite API contracts and types",
+  "description": "Shared OpenGit API contracts and types",
   "exports": {
     ".": "./src/index.ts"
   },

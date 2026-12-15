@@ -112,7 +112,7 @@ export function LiveUserSettingsWorkspace({ section }: LiveUserSettingsProps) {
           <div className="ops-settings-side__note">
             <KeyRound />
             <span>
-              Access tokens authenticate Git and the API. ForgeLite can only show a token value
+              Access tokens authenticate Git and the API. OpenGit can only show a token value
               once, right after it is created.
             </span>
           </div>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, CircleAlert, Save, UserRound } from 'lucide-react';
-import type { ForgeLiteUser, UserSettings } from '@forgelite/shared';
+import type { OpenGitUser, UserSettings } from '@opengit/shared';
 import { Badge, Button, Skeleton } from '../../components/ui';
 import { SettingsCard } from '../../components/ops/primitives';
 import { cn } from '../../lib/utils';
@@ -66,7 +66,7 @@ export function LiveProfileSection({
   user,
   pushToast,
 }: {
-  user: ForgeLiteUser;
+  user: OpenGitUser;
   pushToast: LivePushToast;
 }) {
   const [state, setState] = useState<ProfileLoadState>({ status: 'loading' });

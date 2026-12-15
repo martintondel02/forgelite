@@ -241,7 +241,7 @@ const run1848 = buildRun({
           duration: '2s',
           conclusion: 'success',
           log: [
-            t('0.000s', bold('ForgeLite runner 1.8.3')),
+            t('0.000s', bold('OpenGit runner 1.8.3')),
             t('0.104s', dim('Operating system: Ubuntu 24.04.2 LTS')),
             t('1.842s', `${ok()} ${dim('Runner registered and workspace prepared')}`),
           ],
@@ -471,7 +471,7 @@ const run1847 = buildRun({
           duration: '2s',
           conclusion: 'success',
           log: [
-            t('0.000s', bold('ForgeLite runner 1.8.3')),
+            t('0.000s', bold('OpenGit runner 1.8.3')),
             t('0.088s', dim('Operating system: Ubuntu 24.04.2 LTS')),
             t('1.604s', `${ok()} ${dim('Runner ready — 8 vCPU / 32 GB')}`),
           ],

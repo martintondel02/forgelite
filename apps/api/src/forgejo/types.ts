@@ -4,7 +4,7 @@
  * These are intentionally permissive: only the fields the BFF actually reads
  * are declared, and every field is optional because Forgejo guarantees API
  * compatibility within a major rather than a byte-exact shape. The mappers in
- * `mappers.ts` are the only place these types may leak into ForgeLite DTOs.
+ * `mappers.ts` are the only place these types may leak into OpenGit DTOs.
  */
 
 export interface ForgejoUser {

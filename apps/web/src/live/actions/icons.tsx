@@ -16,7 +16,7 @@ import {
   ShieldAlert,
   type LucideIcon,
 } from 'lucide-react';
-import type { WorkflowActor } from '@forgelite/shared';
+import type { WorkflowActor } from '@opengit/shared';
 import { cn } from '../../lib/utils';
 import { hueFor, initialsFor } from '../names';
 import type { EventIconName, StatusIconName, StatusView } from './format';

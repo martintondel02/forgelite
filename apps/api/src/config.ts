@@ -7,7 +7,7 @@ export class ConfigError extends Error {
   readonly issues: string[]
 
   constructor(issues: string[]) {
-    super(`Invalid ForgeLite API configuration:\n${issues.map((issue) => `  - ${issue}`).join('\n')}`)
+    super(`Invalid OpenGit API configuration:\n${issues.map((issue) => `  - ${issue}`).join('\n')}`)
     this.issues = issues
   }
 }
@@ -23,7 +23,7 @@ const BOOLEANISH_TEXT = /^(true|false|1|0|yes|no|on|off)$/i
 
 /**
  * Fastify `trustProxy` accepts booleans, IPs/CIDRs, arrays of them or a
- * function. ForgeLite deployments pin the exact reverse-proxy address
+ * function. OpenGit deployments pin the exact reverse-proxy address
  * (e.g. `172.31.0.2/32`) so `X-Forwarded-For` is trusted from that hop only —
  * never from arbitrary clients or the whole private range.
  */

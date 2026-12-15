@@ -57,7 +57,7 @@ export function ShortcutsModal() {
           Keyboard shortcuts
         </span>
       }
-      description="ForgeLite is built for people who keep their hands on the keyboard. Every command and destination is one keystroke away."
+      description="OpenGit is built for people who keep their hands on the keyboard. Every command and destination is one keystroke away."
       size="lg"
       footer={
         <>

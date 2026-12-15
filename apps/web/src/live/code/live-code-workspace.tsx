@@ -8,7 +8,7 @@ import {
   FolderTree,
   RefreshCw,
 } from 'lucide-react';
-import type { FileResponse, TreeResponse } from '@forgelite/shared';
+import type { FileResponse, TreeResponse } from '@opengit/shared';
 import { Button, CopyButton, Drawer, Skeleton } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import { errorMessage } from '../api';
@@ -175,7 +175,7 @@ export function LiveCodeWorkspace({
           title={notFound ? 'Repository not found' : 'Couldn’t load this repository'}
           body={
             notFound
-              ? `The repository ${owner}/${repo} doesn’t exist on this ForgeLite instance, or your account can’t see it.`
+              ? `The repository ${owner}/${repo} doesn’t exist on this OpenGit instance, or your account can’t see it.`
               : errorMessage(overviewResource.state.error)
           }
           code={errorCode(overviewResource.state.error)}

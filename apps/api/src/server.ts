@@ -70,7 +70,7 @@ if (entryUrl === import.meta.url) {
       console.error(error.message)
     } else {
       console.error(
-        'ForgeLite API failed to start:',
+        'OpenGit API failed to start:',
         error instanceof Error ? error.message : String(error),
       )
     }

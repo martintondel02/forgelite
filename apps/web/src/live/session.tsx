@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { ForgeLiteUser, InstanceInfo } from '@forgelite/shared';
+import type { OpenGitUser, InstanceInfo } from '@opengit/shared';
 import {
   ApiError,
   SESSION_EXPIRED_EVENT,
@@ -22,7 +22,7 @@ export type LiveSessionStatus = 'loading' | 'error' | 'unauthenticated' | 'authe
 
 export interface LiveSessionValue {
   status: LiveSessionStatus;
-  user: ForgeLiteUser | null;
+  user: OpenGitUser | null;
   instance: InstanceInfo | null;
   /** Normalised failure when `status === 'error'`. */
   error: unknown;
@@ -46,7 +46,7 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
   const query = useLiveQuery(load);
 
   /*
-   * The API client emits `forgelite:session-expired` on a 401 from any API
+   * The API client emits `opengit:session-expired` on a 401 from any API
    * call except the session probe. Re-boot the session so the app falls back
    * to the sign-in screen instead of parking on a retry card. The ref guard
    * bounds this to one automatic re-boot per expired session, so an
@@ -93,7 +93,7 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<LiveSessionValue>(() => {
     let status: LiveSessionStatus = 'loading';
-    let user: ForgeLiteUser | null = null;
+    let user: OpenGitUser | null = null;
     let instance: InstanceInfo | null = null;
     let error: unknown = null;
 

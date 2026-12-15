@@ -63,7 +63,7 @@ export function CreateRepoModal() {
       name: trimmed,
       description:
         description.trim() ||
-        'A brand-new ForgeLite repository. Add a description to help your team find it.',
+        'A brand-new OpenGit repository. Add a description to help your team find it.',
       visibility,
       language: 'Markdown',
       languageColor: '#083fa1',
@@ -217,7 +217,7 @@ export function CreateRepoModal() {
               <span>
                 <span className="visibility-option__title">Public</span>
                 <span className="visibility-option__body">
-                  Anyone on this ForgeLite instance can view and clone it.
+                  Anyone on this OpenGit instance can view and clone it.
                 </span>
               </span>
               <span className="visibility-option__check" aria-hidden="true">
@@ -235,7 +235,7 @@ export function CreateRepoModal() {
             <div className="create-repo__callout-title">Start from an empty repository</div>
             <p>
               You’ll get tailored setup commands for <span className="mono">git</span>, HTTPS,
-              SSH and the ForgeLite CLI. The <span className="mono">main</span> branch will be
+              SSH and the OpenGit CLI. The <span className="mono">main</span> branch will be
               created on your first push.
             </p>
           </div>

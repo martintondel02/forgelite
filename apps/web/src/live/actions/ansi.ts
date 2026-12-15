@@ -132,7 +132,7 @@ const BACKGROUND_NAMES: Readonly<Record<number, AnsiColorName>> = {
 };
 
 /**
- * Basic ANSI colours map onto the ForgeLite design tokens so logs stay
+ * Basic ANSI colours map onto the OpenGit design tokens so logs stay
  * readable in both themes (the demo terminal renderer does the same).
  */
 const NAMED_CSS_COLORS: Readonly<Record<AnsiColorName, string>> = {

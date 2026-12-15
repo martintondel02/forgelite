@@ -100,7 +100,7 @@ export async function registerStaticServing(
     return payload
   })
 
-  app.log.info({ webDist: root }, 'Serving ForgeLite web build')
+  app.log.info({ webDist: root }, 'Serving OpenGit web build')
   return { enabled: true, root }
 }
 

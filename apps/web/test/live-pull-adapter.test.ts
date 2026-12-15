@@ -4,7 +4,7 @@ import type {
   PullRequestDetail,
   PullRequestSummary,
   RepoSummary,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import {
   collectUsersFromDetail,
   collectUsersFromSummaries,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { IssueDetail, IssueLabelOption, IssueMilestoneOption } from '@forgelite/shared'
+import type { IssueDetail, IssueLabelOption, IssueMilestoneOption } from '@opengit/shared'
 import { registerIssueRoutes } from '../src/routes/issues.js'
 import { buildMinimalTestApp } from './minimal-app.js'
 import {

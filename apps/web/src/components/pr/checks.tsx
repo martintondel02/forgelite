@@ -207,7 +207,7 @@ export function ChecksTab() {
           <span className="mono">{pr.headRef}</span>.{' '}
           {capabilities.rerunChecks
             ? 'Re-running a check updates this list in place.'
-            : 'Re-running checks from ForgeLite is not wired to the live API yet.'}
+            : 'Re-running checks from OpenGit is not wired to the live API yet.'}
         </span>
       </div>
     </div>

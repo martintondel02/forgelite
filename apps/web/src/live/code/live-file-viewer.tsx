@@ -7,7 +7,7 @@ import {
   FileWarning,
   RefreshCw,
 } from 'lucide-react';
-import type { FileResponse } from '@forgelite/shared';
+import type { FileResponse } from '@opengit/shared';
 import { Button, CopyButton, LanguageDot, SegmentedControl } from '../../components/ui';
 import { highlightLine } from '../../lib/highlight';
 import { cn } from '../../lib/utils';

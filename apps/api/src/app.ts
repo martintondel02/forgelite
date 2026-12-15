@@ -34,7 +34,7 @@ export interface BuildAppOptions {
 }
 
 /**
- * Compose the ForgeLite BFF. Kept separate from `server.ts` so tests can build
+ * Compose the OpenGit BFF. Kept separate from `server.ts` so tests can build
  * an instance with a fake Forgejo upstream and use `app.inject`.
  */
 export async function buildApp(options: BuildAppOptions): Promise<FastifyInstance> {

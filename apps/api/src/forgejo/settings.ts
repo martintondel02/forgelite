@@ -14,7 +14,7 @@ import type {
   CreatePersonalAccessTokenResponse,
   PersonalAccessToken,
   UserSettings,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import { nonEmptyString } from './mappers.js'
 import type { ForgejoUser } from './types.js'
 

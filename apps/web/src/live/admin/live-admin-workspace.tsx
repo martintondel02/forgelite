@@ -20,7 +20,7 @@ import type {
   AdminRunnerListResponse,
   AdminUserListResponse,
   AdminUserSummary,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import {
   Badge,
   Button,
@@ -349,7 +349,7 @@ function AdminOverviewScreen() {
         description={
           <>
             Read-only instance counters, accounts and runner state for{' '}
-            <span className="mono">this ForgeLite deployment</span>. Everything is read from the
+            <span className="mono">this OpenGit deployment</span>. Everything is read from the
             Forgejo API through the BFF.
           </>
         }
@@ -677,7 +677,7 @@ export function LiveAdminWorkspace({ section, isAdmin }: LiveAdminWorkspaceProps
       <LiveForbiddenCard
         body={
           <span>
-            Your ForgeLite account is not a site administrator on this instance. The admin
+            Your OpenGit account is not a site administrator on this instance. The admin
             endpoints are gated by the BFF, and this screen deliberately makes no admin API
             requests for a non-admin session.
           </span>

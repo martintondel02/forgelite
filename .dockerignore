@@ -25,8 +25,8 @@ coverage
 deploy/.env
 
 # Local development state and tooling.
-.forgelite-data
-forgelite-data
+.opengit-data
+opengit-data
 tsconfig.lead.json
 *.log
 npm-debug.log*

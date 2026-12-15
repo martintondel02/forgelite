@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { SearchResponse, SearchResult } from '@forgelite/shared'
+import type { SearchResponse, SearchResult } from '@opengit/shared'
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
 import { ApiError, toApiError } from '../errors.js'

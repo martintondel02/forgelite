@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { ApiErrorBody } from '@forgelite/shared'
+import type { ApiErrorBody } from '@opengit/shared'
 import {
   ForgejoHttpError,
   ForgejoNetworkError,
@@ -7,7 +7,7 @@ import {
   ForgejoResponseTooLargeError,
 } from './forgejo/client.js'
 
-/** Error carrying the HTTP status and ForgeLite error code for one failure. */
+/** Error carrying the HTTP status and OpenGit error code for one failure. */
 export class ApiError extends Error {
   override readonly name = 'ApiError'
 
@@ -33,7 +33,7 @@ export function toErrorBody(error: ApiError): ApiErrorBody {
 }
 
 /**
- * Normalize any thrown value into the ForgeLite error contract (spec 5.8/7.4).
+ * Normalize any thrown value into the OpenGit error contract (spec 5.8/7.4).
  * Messages are user-actionable and never include upstream payloads, tokens or
  * stack traces.
  */

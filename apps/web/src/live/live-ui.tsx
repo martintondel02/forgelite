@@ -91,7 +91,7 @@ export function LiveUnavailableCard({
  */
 export function LiveForbiddenCard({
   title = 'Administrator access required',
-  body = 'Your ForgeLite account is not a site administrator on this instance. Ask an administrator if you need access to instance settings.',
+  body = 'Your OpenGit account is not a site administrator on this instance. Ask an administrator if you need access to instance settings.',
   actions,
 }: {
   title?: string;

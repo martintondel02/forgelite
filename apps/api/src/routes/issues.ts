@@ -7,7 +7,7 @@ import type {
   IssueListResponse,
   IssueMilestoneOption,
   IssueSummary,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
 import { ApiError, toApiError } from '../errors.js'
@@ -374,7 +374,7 @@ export function registerIssueRoutes(app: FastifyInstance, services: Services): v
     if (body.assignees !== undefined) editPayload.assignees = dedupeAssignees(body.assignees)
     if (body.milestone !== undefined) {
       // Forgejo clears a milestone when the id is 0 (the API field is not
-      // nullable); the ForgeLite contract uses `null` for "clear".
+      // nullable); the OpenGit contract uses `null` for "clear".
       editPayload.milestone = body.milestone === null ? 0 : body.milestone
     }
 

@@ -2,7 +2,7 @@ import type {
   AdminOverview,
   AdminRunnerListResponse,
   AdminUserListResponse,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import { ApiError, apiRequest } from '../api.ts';
 import {
   normalizeAdminOverview,
@@ -52,7 +52,7 @@ function invalidResponse(url: string, what: string): ApiError {
   return new ApiError({
     status: 502,
     code: 'invalid_response',
-    message: `The API returned ${what} ForgeLite could not read.`,
+    message: `The API returned ${what} OpenGit could not read.`,
     url,
   });
 }

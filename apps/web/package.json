@@ -1,9 +1,9 @@
 {
-  "name": "@forgelite/web",
+  "name": "@opengit/web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.6.0",
   "type": "module",
-  "description": "ForgeLite production web application \u2014 React + TypeScript SPA",
+  "description": "OpenGit production web application \u2014 React + TypeScript SPA",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "tsc --noEmit && vite build",
@@ -20,7 +20,7 @@
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@forgelite/shared": "*"
+    "@opengit/shared": "*"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

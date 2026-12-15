@@ -1,5 +1,5 @@
 import type {
-  ForgeLiteUser,
+  OpenGitUser,
   PullActor,
   PullCheck,
   PullCommit,
@@ -12,7 +12,7 @@ import type {
   PullReviewThread,
   PullTimelineItem,
   RepoSummary,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import type {
   CheckRun,
   Commit,
@@ -31,7 +31,7 @@ import { mapPullThreads } from './thread-adapter.ts';
  * runner as well as Vite/tsc (`allowImportingTsExtensions` is enabled). */
 
 /**
- * Adapter between the BFF's transport contracts (`@forgelite/shared`) and the
+ * Adapter between the BFF's transport contracts (`@opengit/shared`) and the
  * prototype view models. The live slice renders the existing pull-request
  * screens unchanged; this module is the only place that knows both shapes.
  *
@@ -79,7 +79,7 @@ export function mapFallbackUser(login: string): User {
   };
 }
 
-export function mapForgeLiteUser(user: ForgeLiteUser): User {
+export function mapOpenGitUser(user: OpenGitUser): User {
   return {
     login: user.login,
     name: user.name || user.login,

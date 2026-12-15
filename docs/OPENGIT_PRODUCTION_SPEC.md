@@ -1,8 +1,8 @@
-# ForgeLite — Production Architecture & Product Specification
+# OpenGit — Production Architecture & Product Specification
 
 **Status:** Decision draft for review  
 **Date:** 15 December 2026  
-**Scope:** Turning the ForgeLite frontend prototype into a production self-hosted Git platform  
+**Scope:** Turning the OpenGit frontend prototype into a production self-hosted Git platform  
 **Research basis:** Forgejo v17.0.3 documentation and public API, the Forgejo OpenAPI document served on 15 Dec 2026, Forgejo source (development branch and `v17.0.3` tag), a disposable local v17.0.3 smoke test, Forgejo release schedule, GitLab installation requirements, and Gitea project metadata.
 
 ---
@@ -30,22 +30,22 @@
 
 ## 1. Executive decision
 
-### 1.1 Recommendation: use Forgejo as the engine, build ForgeLite as the experience layer
+### 1.1 Recommendation: use Forgejo as the engine, build OpenGit as the experience layer
 
-Do **not** rebuild Git hosting, pull requests, Git protocol, CI orchestration, permissions and webhooks from scratch. Also do **not** fork Forgejo to replace its server-rendered UI with the ForgeLite design.
+Do **not** rebuild Git hosting, pull requests, Git protocol, CI orchestration, permissions and webhooks from scratch. Also do **not** fork Forgejo to replace its server-rendered UI with the OpenGit design.
 
-Build ForgeLite as:
+Build OpenGit as:
 
 1. **Forgejo, unmodified**, as the source of truth for repositories, Git data, issues, pull requests, reviews, permissions, Actions, webhooks, notifications, users and organisations.
-2. **ForgeLite Web**, the React SPA in this repository, refactored from mock state to real server data.
-3. **ForgeLite API (BFF)**, a thin, stateful service that owns first-party sessions, server-side Forgejo API access, aggregation, caching, real-time streams, custom metadata and missing API shims.
+2. **OpenGit Web**, the React SPA in this repository, refactored from mock state to real server data.
+3. **OpenGit API (BFF)**, a thin, stateful service that owns first-party sessions, server-side Forgejo API access, aggregation, caching, real-time streams, custom metadata and missing API shims.
 4. **Forgejo Runner**, for real CI/CD, with hardened rootless runners.
 5. **PostgreSQL, object storage and optional Valkey**, depending on deployment size.
 6. **Caddy** (or an existing reverse proxy) for TLS and a deliberately narrow public edge.
 
-In short: **Forgejo is the forge. ForgeLite is the product surface around it.**
+In short: **Forgejo is the forge. OpenGit is the product surface around it.**
 
-The product remains a high-craft SPA with the ForgeLite visual identity. Forgejo never serves the primary UI. It supplies the hard, security-sensitive backend capabilities that no small team should re-implement.
+The product remains a high-craft SPA with the OpenGit visual identity. Forgejo never serves the primary UI. It supplies the hard, security-sensitive backend capabilities that no small team should re-implement.
 
 ### 1.2 What this buys us
 
@@ -62,7 +62,7 @@ The product remains a high-craft SPA with the ForgeLite visual identity. Forgejo
 - No from-scratch CI runner or workflow executor.
 - No fork of Forgejo templates or its web UI.
 - No second source of truth for repositories or permissions.
-- No storing of Git repository data in the ForgeLite database.
+- No storing of Git repository data in the OpenGit database.
 - No custom identity provider for V1; authentication is delegated to Forgejo (which can itself delegate to OIDC/SSO).
 
 ### 1.4 Delivery estimate
@@ -96,7 +96,7 @@ If two or more of those fail, fall back to **a minimal Forgejo backend fork that
 
 ### 2.1 Product statement
 
-ForgeLite is a self-hosted Git platform for teams that want GitHub-grade collaboration with a calmer, more information-dense interface and an installation that fits on one machine.
+OpenGit is a self-hosted Git platform for teams that want GitHub-grade collaboration with a calmer, more information-dense interface and an installation that fits on one machine.
 
 It provides:
 
@@ -158,12 +158,12 @@ It provides:
 | --- | --- |
 | Forgejo is a Go-based, self-hosted forge with Docker, binary and package install paths. | Excellent fit for an easy-to-host product. |
 | Current stable documentation is **v17.0**, patch release **v17.0.3**; LTS is **v15.0.13**. Releases are quarterly. v18 is scheduled for 14 Jan 2027; LTS v19 for 15 Apr 2027. | Pin a tested major; budget for a quarterly upgrade train and a short compatibility matrix. |
-| The public OpenAPI snapshot used for this research is titled **Forgejo API 17.0.3-5** and contains **331 paths**. | A large portion of ForgeLite can be built without touching Forgejo source. |
+| The public OpenAPI snapshot used for this research is titled **Forgejo API 17.0.3-5** and contains **331 paths**. | A large portion of OpenGit can be built without touching Forgejo source. |
 | Forgejo guarantees API compatibility within a major version; breaking API changes come with major releases. | Build a typed adapter layer and contract-test against the next major before upgrade. |
 | Forgejo's supported interface customization is limited. Its documentation explicitly warns that Forgejo changes `.tmpl` templates regularly and that modified templates are unsupported and likely to break. | A design-led SPA cannot be achieved by theming Forgejo templates. |
 | Forgejo has no general plugin system for replacing its frontend. | The clean boundary is API-driven, not template-driven. |
 | Forgejo is **GPL v3+** from v9.0 onward (MIT for v8 and earlier). | Running it unmodified as a separate service is straightforward. Forking and distributing a modified Forgejo creates GPL obligations and needs legal review. |
-| Forgejo supports OAuth2/OIDC provider flows, personal access tokens, SSH keys, webhooks, Actions, LFS, package registries, notifications and organisation/team permissions. | These are exactly the primitives ForgeLite needs. |
+| Forgejo supports OAuth2/OIDC provider flows, personal access tokens, SSH keys, webhooks, Actions, LFS, package registries, notifications and organisation/team permissions. | These are exactly the primitives OpenGit needs. |
 | Forgejo's API exposes detailed Actions data in recent versions: workflow runs, jobs, dependency `needs`, per-job steps, per-job logs with Range/step/NDJSON support, rerun and cancel. | The flagship CI experience can be real, not simulated. |
 | Forgejo supports reverse-proxy authentication for API requests via a trusted header, with a dedicated `ENABLE_REVERSE_PROXY_AUTHENTICATION_API` switch. | This is the key to a clean BFF session model and first-party PAT management. It is security-sensitive and must be confined to a private network. |
 
@@ -228,7 +228,7 @@ Legend: **Native** = directly supported by public API; **BFF** = implemented by 
 | Global command palette search | Repo/issue/PR search native; files/commits need BFF index; actions from BFF | BFF aggregation |
 | Instance health, service status, storage/capacity, audit | Forgejo admin APIs cover users/orgs/runners/quota/cron; no health/audit API | BFF telemetry + logs |
 
-The result: **the majority of ForgeLite is direct API composition, not backend reconstruction.**
+The result: **the majority of OpenGit is direct API composition, not backend reconstruction.**
 
 ### 3.3 Gaps, with proposed solutions
 
@@ -238,7 +238,7 @@ These are the places where “same features as the UI” needs engineering beyon
 
 **Problem:** Forgejo v17.0.3 has a blame web view, but no documented repository blame API. The source view cannot be reproduced from public endpoints alone without replaying history line by line.
 
-**Solution:** Run a hardened git worker inside the ForgeLite API container (or a sidecar) with read-only access to Forgejo's repository volume.
+**Solution:** Run a hardened git worker inside the OpenGit API container (or a sidecar) with read-only access to Forgejo's repository volume.
 
 - Forgejo stores bare repositories under `[repository] ROOT`, default `%(APP_DATA_PATH)s/forgejo-repositories`.
 - The path convention is `{owner}/{lowercase(repo)}.git`.
@@ -254,12 +254,12 @@ These are the places where “same features as the UI” needs engineering beyon
 
 #### Gap B — Webhook delivery inspector
 
-**Problem:** Forgejo lets operators test a hook, but the API returns only 204. There is no delivery-history API with request/response bodies and timings, so the rich inspector in ForgeLite cannot read it.
+**Problem:** Forgejo lets operators test a hook, but the API returns only 204. There is no delivery-history API with request/response bodies and timings, so the rich inspector in OpenGit cannot read it.
 
-**Solution (recommended): ForgeLite webhook relay.**
+**Solution (recommended): OpenGit webhook relay.**
 
-- The UI stores the user's intended target URL, events and secret in the ForgeLite database.
-- ForgeLite creates a Forgejo hook whose target is an internal BFF ingest endpoint.
+- The UI stores the user's intended target URL, events and secret in the OpenGit database.
+- OpenGit creates a Forgejo hook whose target is an internal BFF ingest endpoint.
 - The BFF verifies Forgejo's signature, persists the delivery, forwards it to the real destination with a new signature and stores response metadata.
 - “Test delivery” is sent by the BFF and returns the full request/response to the inspector.
 - Deliveries are queued/retried by the BFF with exponential backoff; the UI shows attempts and statuses. A transactional outbox in the BFF database is sufficient for V1 and avoids adding a message broker.
@@ -274,7 +274,7 @@ These are the places where “same features as the UI” needs engineering beyon
 **Solution:**
 
 - Target v18 or v19 LTS as the production baseline (both are released during the build window), and feature-detect the endpoint in the BFF.
-- If building against v17.0.x, store thread resolution in a small ForgeLite table keyed by the root review-comment ID and merge it into the API response.
+- If building against v17.0.x, store thread resolution in a small OpenGit table keyed by the root review-comment ID and merge it into the API response.
 - Do not model an entire second comment system. Only the resolution state is local; comments themselves stay in Forgejo.
 - Once the native route is available, migrate the local state and remove the shim.
 
@@ -310,7 +310,7 @@ This also simplifies sessions: the BFF does not have to persist OAuth access and
 
 **Problem:** Forgejo's public API exposes runner status, labels and version, but not CPU/memory usage or a general instance-health dashboard. Audit-log endpoints are not part of the exposed API.
 
-**Solution:** The admin surface is explicitly ForgeLite's own operational console.
+**Solution:** The admin surface is explicitly OpenGit's own operational console.
 
 - Poll Forgejo `/version`, `/settings/api` and admin runner/user/org endpoints.
 - Scrape health and metrics from Caddy, PostgreSQL, the BFF, the runner host and Forgejo's process/container; expose them through a small internal metrics adapter.
@@ -392,7 +392,7 @@ Verdict: **Fallback, not default.** If needed, keep the fork API-only and upstre
 
 A fork does not remove the need for aggregation, caching, search, blame and deployment work; it merely changes where the missing APIs live. The estimated incremental cost of a minimal API-only fork is roughly 4–8 engineer-weeks, plus a permanent upstream-rebase tax on every Forgejo major release. That is only worth paying for gaps that cannot be shimmed or contributed upstream.
 
-#### Option C — Unmodified Forgejo + ForgeLite SPA + BFF
+#### Option C — Unmodified Forgejo + OpenGit SPA + BFF
 
 This is the recommendation. It gives the best ratio of design control, feature completeness, security and maintenance cost.
 
@@ -423,7 +423,7 @@ Verdict: **Not viable for this product stage.**
 #### Option E — Use Gitea or GitLab as the engine
 
 - **Gitea** is a close alternative to Forgejo: MIT-licensed, Go, mostly compatible API, single binary. If the GPLv3+ licence or Forgejo governance becomes a blocker, Gitea is the natural fallback. Building against a Gitea-compatible adapter keeps that door open.
-- **GitLab CE** has a broader enterprise API and CI, but the official installation baseline is 8 vCPU / 16 GB RAM for a single node, with several stateful services. That is the opposite of the “easy to self-host on one small machine” requirement. It is viable for a larger enterprise deployment, not for ForgeLite V1.
+- **GitLab CE** has a broader enterprise API and CI, but the official installation baseline is 8 vCPU / 16 GB RAM for a single node, with several stateful services. That is the opposite of the “easy to self-host on one small machine” requirement. It is viable for a larger enterprise deployment, not for OpenGit V1.
 
 Verdict: **Gitea = compatibility fallback; GitLab = not the right engine for this product.**
 
@@ -476,7 +476,7 @@ V1 must cover the prototype's product surfaces with real Forgejo data.
 #### Pull requests and review
 - Repository PR list with state tabs, search, author, labels, sort, pagination and empty states.
 - PR detail with conversation, commits, checks and files changed.
-- Unified and split diff, per-file collapse, whitespace handling (backed by a BFF-generated whitespace-aware diff where the spike proves it, otherwise explicitly deferred), viewed state (persisted per user in ForgeLite).
+- Unified and split diff, per-file collapse, whitespace handling (backed by a BFF-generated whitespace-aware diff where the spike proves it, otherwise explicitly deferred), viewed state (persisted per user in OpenGit).
 - Inline line and file comments, Markdown preview, replies, edit/delete, resolve/unresolve.
 - Submit review as Comment, Approve or Request changes; dismiss a review where permitted.
 - Merge with merge commit, squash, rebase, optional delete branch, blocking reasons and error handling.
@@ -497,7 +497,7 @@ V1 must cover the prototype's product surfaces with real Forgejo data.
 - Webhooks: add/edit/delete, enable/disable, delivery history inspector and test delivery (via BFF relay).
 - Personal access tokens: create with scopes and expiry, one-time reveal, list, revoke, delete (via private reverse-proxy API auth). Scope labels and values map 1:1 to Forgejo's actual token scope categories; do not invent a parallel scope system.
 - SSH and GPG keys management; OAuth applications where appropriate.
-- Appearance and notification preferences stored by ForgeLite for a consistent UX.
+- Appearance and notification preferences stored by OpenGit for a consistent UX.
 
 #### Instance admin
 - Version/update status from Forgejo.
@@ -512,8 +512,8 @@ These are not cosmetic; they align the product with the real backend:
 
 | Prototype | Production |
 | --- | --- |
-| Mock `.forgelite.yml` pipeline file | Forgejo Actions workflows in `.forgejo/workflows/*.yml` (or fallback `.github/workflows`). UI copy is updated to match. |
-| ForgeLite version 1.8.3 | Show **ForgeLite** version separately from the **Forgejo** version; never fake Forgejo. |
+| Mock `.opengit.yml` pipeline file | Forgejo Actions workflows in `.forgejo/workflows/*.yml` (or fallback `.github/workflows`). UI copy is updated to match. |
+| OpenGit version 1.8.3 | Show **OpenGit** version separately from the **Forgejo** version; never fake Forgejo. |
 | Generated initial avatars | Forgejo avatar URLs via `/avatars/{username}` or repository avatars. Local fallback avatars remain for missing images. |
 | Fully client-side Markdown | Server-rendered/sanitised Markdown from Forgejo where available, with a safe client fallback. Mentions, links, attachments and custom renderers must match Forgejo semantics. |
 | Session-only PR viewed state | Stored per-user in the BFF so it survives navigation and reloads. |
@@ -544,8 +544,8 @@ These are not cosmetic; they align the product with the real backend:
 
 ```mermaid
 flowchart LR
-    Browser["Browser<br/>ForgeLite SPA"] -->|HTTPS + session cookie| Edge["Caddy / TLS<br/>app.example.com"]
-    Edge --> Web["ForgeLite Web<br/>static + BFF Node"]
+    Browser["Browser<br/>OpenGit SPA"] -->|HTTPS + session cookie| Edge["Caddy / TLS<br/>app.example.com"]
+    Edge --> Web["OpenGit Web<br/>static + BFF Node"]
     Web -->|private API + X-WEBAUTH-USER| Forgejo["Forgejo<br/>unmodified"]
     Web -->|read-only volume| GitWorker["git worker<br/>(blame / index)"]
     Web --> DB[("PostgreSQL<br/>BFF state")]
@@ -565,8 +565,8 @@ flowchart LR
 | Component | Responsibility | State |
 | --- | --- | --- |
 | Forgejo | Git data, permissions, repositories, PRs, issues, reviews, Actions, webhooks, notifications, users/orgs/teams, LFS, packages | Source of truth |
-| ForgeLite Web | React SPA: all product screens, design system, client cache, keyboard layer | Ephemeral |
-| ForgeLite API (BFF) | Auth session, Forgejo API gateway, data aggregation, caching, SSE, webhook relay, custom metadata, telemetry proxies | Small PostgreSQL database + optional Redis |
+| OpenGit Web | React SPA: all product screens, design system, client cache, keyboard layer | Ephemeral |
+| OpenGit API (BFF) | Auth session, Forgejo API gateway, data aggregation, caching, SSE, webhook relay, custom metadata, telemetry proxies | Small PostgreSQL database + optional Redis |
 | Git worker | Blame and repository metadata for indexes, run on read-only repository volume | Ephemeral / cached |
 | Caddy | TLS, HSTS, compression, route separation, header stripping | Config only |
 | Forgejo Runner | Executes workflows; rootless, isolated, separate host or namespace in production | Ephemeral job state |
@@ -580,7 +580,7 @@ flowchart LR
 
 | Public endpoint | Route |
 | --- | --- |
-| `https://app.example.com` | ForgeLite SPA; `/api/*` to BFF; auth routes |
+| `https://app.example.com` | OpenGit SPA; `/api/*` to BFF; auth routes |
 | `https://git.example.com` | Forgejo Git smart HTTP and LFS; OAuth login/authorize endpoints; optional admin fallback |
 | `git@git.example.com` SSH | Forgejo SSH (port 22 or 2222) |
 | Internal `http://forgejo-api:3000` | Forgejo API, reachable only from the BFF on the dedicated API network; Caddy sees only Git/OAuth paths on the edge network |
@@ -595,7 +595,7 @@ Why two hostnames:
 
 A single-origin deployment may be offered later for customers who cannot use two hostnames. It should be validated in the spike before being promised; path routing Git smart HTTP and OAuth redirects is more fragile than the two-host split.
 
-#### Clone URLs generated by ForgeLite
+#### Clone URLs generated by OpenGit
 
 ```
 https://git.example.com/{owner}/{repo}.git
@@ -604,7 +604,7 @@ ssh://git@git.example.com:2222/{owner}/{repo}.git
 
 The app configuration supplies `PUBLIC_GIT_URL` and `PUBLIC_SSH_PORT`. The UI never derives the clone host from `window.location`.
 
-Forgejo's own web UI is not the product UI. Prefer keeping it reachable only from an internal network or VPN as an operator escape hatch. If it must be public, brand it consistently and document that it is a fallback; do not build ForgeLite features that depend on its templates.
+Forgejo's own web UI is not the product UI. Prefer keeping it reachable only from an internal network or VPN as an operator escape hatch. If it must be public, brand it consistently and document that it is a fallback; do not build OpenGit features that depend on its templates.
 
 ### 5.4 Request flows
 
@@ -613,7 +613,7 @@ Forgejo's own web UI is not the product UI. Prefer keeping it reachable only fro
 ```mermaid
 sequenceDiagram
     participant B as Browser
-    participant A as ForgeLite BFF
+    participant A as OpenGit BFF
     participant F as Forgejo
     B->>A: GET /api/session
     A-->>B: unauthenticated
@@ -711,15 +711,15 @@ The managed deployment should use the reverse-proxy mode. The overlay mode exist
 
 - Forgejo is the source of truth for site admin and repository permissions.
 - The BFF does not maintain a parallel role table. It caches the `is_admin` flag per session for UI affordances, but re-checks sensitive admin endpoints server-side.
-- ForgeLite-specific admin endpoints (system health, webhook relay configuration, instance settings) require a fresh Forgejo admin check.
+- OpenGit-specific admin endpoints (system health, webhook relay configuration, instance settings) require a fresh Forgejo admin check.
 
 **Login presentation**
 
 The first login will show Forgejo's login/consent page on the Git host. To reduce brand discontinuity:
 
-- Set Forgejo `APP_NAME` to a product name such as “ForgeLite Identity”.
+- Set Forgejo `APP_NAME` to a product name such as “OpenGit Identity”.
 - Use a matching logo/appearance where Forgejo's supported settings allow it, without relying on unsupported template modifications.
-- Add a ForgeLite “Continue with ForgeLite” screen before the redirect, explaining that authentication is handled by the Forgejo account system.
+- Add a OpenGit “Continue with OpenGit” screen before the redirect, explaining that authentication is handled by the Forgejo account system.
 - If SSO is configured in Forgejo, the Forgejo login page delegates to the configured OIDC provider, so enterprise SSO still works.
 
 This is an intentional compromise: identity is Forgejo's domain, product UI is ours.
@@ -731,7 +731,7 @@ The BFF is not a second forge. Its responsibilities:
 1. **Session/auth bridge:** OAuth callback, server-side sessions, CSRF, logout.
 2. **API gateway:** typed Forgejo API calls with the authenticated user's reverse-proxy identity, request coalescing, retries and mapping errors.
 3. **Aggregation:** dashboard, search, command palette, PR checks, combined issue/PR timelines, repo overview.
-4. **Normalisation:** convert Forgejo DTOs into stable ForgeLite contracts; isolate API-version differences.
+4. **Normalisation:** convert Forgejo DTOs into stable OpenGit contracts; isolate API-version differences.
 5. **Caching:** HTTP ETag pass-through and Redis/Postgres caches for trees, diffs, search results and expensive aggregates.
 6. **Streaming:** SSE for CI logs and notification counts; server-side polling and backpressure control.
 7. **Custom metadata:** persisted viewed files, review-thread fallback resolution, recent items, preferences.
@@ -817,7 +817,7 @@ create table commit_index (
   primary key (repo_id, sha)
 );
 
--- ForgeLite-managed webhooks; the Forgejo hook points at the relay ingest URL.
+-- OpenGit-managed webhooks; the Forgejo hook points at the relay ingest URL.
 create table relay_webhook (
   id                    bigint generated always as identity primary key,
   repo_id               bigint not null,
@@ -899,7 +899,7 @@ Representative routes:
 | `GET /api/settings/...` | Repo, account and admin settings |
 | `POST /api/admin/...` | Admin-only operations |
 
-These are ForgeLite routes; the BFF translates them to the repo-scoped Forgejo endpoints in Appendix A. In particular, `/api/actions/*` is a ForgeLite convenience namespace, not a claim that Forgejo exposes repo-less Actions endpoints.
+These are OpenGit routes; the BFF translates them to the repo-scoped Forgejo endpoints in Appendix A. In particular, `/api/actions/*` is a OpenGit convenience namespace, not a claim that Forgejo exposes repo-less Actions endpoints.
 
 Conventions:
 
@@ -1051,12 +1051,12 @@ These are starting points to benchmark, not vendor-backed guarantees.
 
 ### 6.1 Deployment profiles
 
-#### Profile 1 — “ForgeLite Box” (default, easy host)
+#### Profile 1 — “OpenGit Box” (default, easy host)
 
 One host, Docker Compose, two DNS names, Caddy:
 
 - Forgejo (rootless container)
-- ForgeLite Web + BFF (one image)
+- OpenGit Web + BFF (one image)
 - PostgreSQL (Forgejo database)
 - BFF database (could use the same PostgreSQL server, separate database)
 - Forgejo Runner
@@ -1068,10 +1068,10 @@ Target: a small engineering team that wants a reliable, low-maintenance instance
 
 #### Profile 2 — “Connect existing Forgejo” (overlay)
 
-Users already run Forgejo; deploy only ForgeLite Web/BFF and Caddy (or integrate into their proxy). Requirements:
+Users already run Forgejo; deploy only OpenGit Web/BFF and Caddy (or integrate into their proxy). Requirements:
 
 - Forgejo v17+ with API access.
-- An OAuth application for ForgeLite.
+- An OAuth application for OpenGit.
 - Forgejo API reverse-proxy auth enabled and restricted to the BFF, for full functionality.
 - Dedicated Git repository volume mounted read-only for blame/indexing (never the Forgejo data/config volume), or accept no blame.
 - This mode is powerful for adoption but more configuration-sensitive. Show capability checks in the setup wizard; degrade explicitly where requirements are missing.
@@ -1089,7 +1089,7 @@ Desired first-run flow:
 3. The installer bootstraps the Forgejo site administrator through the Forgejo CLI with a random password printed once (or asks the operator to create the admin manually), then creates a short-lived bootstrap credential for the wizard.
 4. A setup wizard verifies Forgejo is reachable and healthy, creates the OAuth application (prefer a non-admin-owned app where Forgejo permits cross-user authorization; otherwise an instance-wide app used strictly for id_token issuance) plus a separate least-privilege service account for background tasks, stores secrets in the BFF secret store, and revokes the bootstrap credential.
 5. Wizard displays the Git clone URLs and a first repository onboarding screen.
-6. The first user signs in through Forgejo OIDC and lands on the ForgeLite dashboard.
+6. The first user signs in through Forgejo OIDC and lands on the OpenGit dashboard.
 
 The wizard must never invent an admin password or silently reuse a default. A manual path must exist for operators who do not want an installer-managed credential: create the admin, register the OAuth app, paste the client ID/secret, and provide a one-shot service token.
 
@@ -1116,7 +1116,7 @@ Forgejo:
 - Forgejo releases quarterly. Target a patch cadence within days for security fixes and a planned minor/major upgrade each quarter or two, depending on the support window.
 - The current LTS v15 is a conservative option if its API surface is sufficient; otherwise use current stable majors and plan for v19 LTS.
 
-ForgeLite:
+OpenGit:
 
 - BFF migrations are forward-only and tested against a copy of production.
 - Deploy BFF and static assets independently of Forgejo.
@@ -1141,7 +1141,7 @@ Requirements:
 - Document RPO/RTO per deployment profile.
 - Do not back up only the database and forget Git repositories or object storage.
 
-Forgejo's own docs cover database, repositories, storage, queues, configuration, indexers and logs; the ForgeLite backup runbook must add BFF state and deployment secrets.
+Forgejo's own docs cover database, repositories, storage, queues, configuration, indexers and logs; the OpenGit backup runbook must add BFF state and deployment secrets.
 
 ### 6.5 Security baseline
 
@@ -1243,11 +1243,11 @@ Forgejo Actions run untrusted workflow code. Follow the principle that a workflo
 
 - Forgejo v9.0+ is licensed **GPL v3+**. Earlier versions were MIT.
 - Running Forgejo unmodified as a separate service and communicating with it over network APIs is very different from distributing a modified Forgejo build. However, this is a legal question; obtain counsel before shipping a commercially licensed product.
-- If ForgeLite forks or modifies Forgejo, the combined distribution likely carries GPLv3+ obligations (source availability, licence notices, etc.).
-- Keep ForgeLite’s own code separate from Forgejo code where possible. Do not copy Forgejo source into the proprietary frontend/BFF.
+- If OpenGit forks or modifies Forgejo, the combined distribution likely carries GPLv3+ obligations (source availability, licence notices, etc.).
+- Keep OpenGit’s own code separate from Forgejo code where possible. Do not copy Forgejo source into the proprietary frontend/BFF.
 - Gitea is MIT-licensed and is a fallback engine if GPLv3+ is a blocker. The BFF should abstract Forgejo/Gitea API differences enough to keep that option viable.
 - If the product distributes Forgejo container images or binaries, include the GPL notices and a corresponding-source offer for the Forgejo version shipped. Confirm this with counsel; do not rely on the fact that the service is “only” accessed over a network.
-- Check Forgejo's current trademark and branding guidance before launch and do not imply endorsement. This is a brand/legal review item, not a settled conclusion; “ForgeLite” as a separate product name still needs a clearance check.
+- Check Forgejo's current trademark and branding guidance before launch and do not imply endorsement. This is a brand/legal review item, not a settled conclusion; “OpenGit” as a separate product name still needs a clearance check.
 
 ### 6.8 What “easy to host” means concretely
 
@@ -1256,7 +1256,7 @@ Forgejo Actions run untrusted workflow code. Follow the principle that a workflo
 - A setup wizard that validates configuration and prints actionable errors.
 - No manual database surgery.
 - A documented upgrade path with a preflight check.
-- A documented backup/restore and a `forgelite doctor` command.
+- A documented backup/restore and a `opengit doctor` command.
 - Clear capability detection when running against an existing Forgejo.
 - A minimal resource footprint when idle; no mandatory Redis/Elasticsearch/object storage for small installs.
 
@@ -1321,7 +1321,7 @@ A backup is not complete until a restore drill has passed. Schedule a restore dr
 
 - Community support and documentation for self-hosted users.
 - Optional commercial support/SLA with a defined escalation path, upgrade assistance and security-response commitment; do not promise enterprise SLAs in the free profile.
-- Publish a supported Forgejo version matrix and an end-of-support policy for ForgeLite releases.
+- Publish a supported Forgejo version matrix and an end-of-support policy for OpenGit releases.
 
 ---
 
@@ -1330,7 +1330,7 @@ A backup is not complete until a restore drill has passed. Schedule a restore dr
 ### 7.1 Repository / monorepo layout
 
 ```
-forgelite/
+opengit/
   apps/
     web/                    React SPA (existing prototype refactored)
     api/                    TypeScript BFF (Fastify)
@@ -1466,7 +1466,7 @@ Two full-time engineers plus a product/design engineer is the credible baseline.
 Deliverables:
 
 1. Dockerised Forgejo v17.0.3 (or the latest stable at the time) on the intended topology.
-2. A test ForgeLite/BFF skeleton with:
+2. A test OpenGit/BFF skeleton with:
    - OIDC login through Forgejo using the `openid profile email` scopes and an `id_token`,
    - private reverse-proxy API auth,
    - one authenticated request to a repo and one PAT create/revoke call,
@@ -1498,7 +1498,7 @@ Exit criteria:
 - Dashboard with real review queue, assigned issues, activity and counts.
 - Read-only repository explorer: tree, directory table, file viewer, raw mode, README, commit metadata.
 - Command palette over repos/issues/PRs and cached file paths.
-- Docker Compose “ForgeLite Box” with Forgejo + BFF + Caddy.
+- Docker Compose “OpenGit Box” with Forgejo + BFF + Caddy.
 - First deployment and backup runbook.
 
 Exit criteria: user can sign in, browse repositories and code, and use the command palette against real Forgejo.
@@ -1515,7 +1515,7 @@ Exit criteria: user can sign in, browse repositories and code, and use the comma
 - Blame, file edit/create and empty-repo onboarding.
 - Persisted per-user PR viewing and preferences.
 
-Exit criteria: a team can complete a full “branch → commit → PR → review → merge” loop through ForgeLite, with no direct Forgejo UI needed.
+Exit criteria: a team can complete a full “branch → commit → PR → review → merge” loop through OpenGit, with no direct Forgejo UI needed.
 
 ### 8.5 Phase 3 — Operations and settings (4–5 weeks)
 
@@ -1589,9 +1589,9 @@ Contingency should be reserved for auth and API-gap surprises, not UI polish.
 3. **PAT experience:** Is a reverse-proxy API auth boundary acceptable for the managed deployment? If not, is the PAT screen allowed to defer to Forgejo settings?
 4. **Target version:** Do we ship GA on v19 LTS (15 Apr 2027) with v18 during development, or ship earlier on v18 and plan a v19 migration? The recommended plan starts the spike on v17, develops on v18, and aims GA at v19 LTS.
 5. **Overlay deployment:** Is “bring your own Forgejo” a launch requirement, or can it follow after the bundled Box is stable?
-6. **Brand:** Is ForgeLite a separate product brand from Forgejo, or a distribution/edition? This affects login copy, legal notices and support promises.
+6. **Brand:** Is OpenGit a separate product brand from Forgejo, or a distribution/edition? This affects login copy, legal notices and support promises.
 7. **Search depth:** Is file-path/commit search sufficient for V1, or is full-text code search a launch requirement? The latter adds an indexer service and significant operational weight.
-8. **Instance admin scope:** How much custom observability is required at launch? Forgejo already provides admin surfaces; ForgeLite’s custom dashboard should show only what the deployment can actually measure.
+8. **Instance admin scope:** How much custom observability is required at launch? Forgejo already provides admin surfaces; OpenGit’s custom dashboard should show only what the deployment can actually measure.
 
 ---
 
@@ -1736,7 +1736,7 @@ services:
       edge: {}
 
   web:
-    image: forgelite/web:0.1.0
+    image: opengit/web:0.6.0
     # Match the rootless Forgejo UID/GID so the read-only repo mount is readable.
     # Adjust to the non-root user used by your BFF image.
     user: "1000:1000"
@@ -1816,7 +1816,7 @@ If Forgejo upstream is receptive, these additions would remove most BFF shims:
    - Optional search endpoints backed by Forgejo's existing indexer. If Forgejo exposes an index abstraction, this would eliminate a separate search service for many deployments.
 
 6. **Health/metrics endpoint**
-   - An admin-only summary endpoint for queue, database, storage and runner state. Many self-hosters would value this beyond ForgeLite.
+   - An admin-only summary endpoint for queue, database, storage and runner state. Many self-hosters would value this beyond OpenGit.
 
 Until these land, the BFF shims documented in this spec are the pragmatic path.
 
@@ -1859,8 +1859,8 @@ Accessed 15 December 2026 unless noted.
 | Term | Meaning |
 | --- | --- |
 | Forgejo | Open-source Git forge, used here as the backend engine |
-| ForgeLite | The product and React frontend described in this repository |
-| BFF | Backend-for-frontend; the private integration/session service between ForgeLite Web and Forgejo |
+| OpenGit | The product and React frontend described in this repository |
+| BFF | Backend-for-frontend; the private integration/session service between OpenGit Web and Forgejo |
 | PAT | Personal access token, used for Git over HTTPS and API clients |
 | LFS | Git Large File Storage |
 | SSE | Server-Sent Events, used for live logs and notification updates |
@@ -1871,4 +1871,4 @@ Accessed 15 December 2026 unless noted.
 
 ### Final recommendation in one sentence
 
-**Keep Forgejo as an independently upgradable, unmodified Git engine and authentication authority; build ForgeLite as a typed SPA plus a narrow integration/security service that owns the experience, the missing API shims and the hosted deployment — and reject both a UI fork of Forgejo and a from-scratch forge.**
+**Keep Forgejo as an independently upgradable, unmodified Git engine and authentication authority; build OpenGit as a typed SPA plus a narrow integration/security service that owns the experience, the missing API shims and the hosted deployment — and reject both a UI fork of Forgejo and a from-scratch forge.**

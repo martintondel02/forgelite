@@ -18,7 +18,7 @@ import {
   Tag,
   WifiOff,
 } from 'lucide-react';
-import type { IssueDetail, IssueListResponse } from '@forgelite/shared';
+import type { IssueDetail, IssueListResponse } from '@opengit/shared';
 import {
   Avatar,
   AvatarStack,
@@ -398,7 +398,7 @@ export function LiveIssuesView({
             <span className="mono">
               {owner}/{repo}
             </span>
-            , straight from this ForgeLite instance.
+            , straight from this OpenGit instance.
           </p>
         </div>
         <div className="issues-head__actions">

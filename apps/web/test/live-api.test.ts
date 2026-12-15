@@ -11,7 +11,7 @@ import {
 
 /**
  * Node 24 runs this file natively (`node --test`), so the live API client gets
- * regression coverage without adding a test framework dependency to @forgelite/web.
+ * regression coverage without adding a test framework dependency to @opengit/web.
  */
 
 interface FetchCall {

@@ -3,7 +3,7 @@ import type {
   IssueLabelOption,
   IssueMilestoneOption,
   PatchIssueMetadataRequest,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import type { IssueDetailModel } from './issue-adapter.ts';
 import { normalizeLabelColor } from './issue-adapter.ts';
 

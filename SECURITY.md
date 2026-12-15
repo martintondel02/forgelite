@@ -1,12 +1,12 @@
 # Security policy
 
-ForgeLite is pre-release software. Please do not open public issues for suspected vulnerabilities.
+OpenGit is pre-release software. Please do not open public issues for suspected vulnerabilities.
 
 ## Reporting a vulnerability
 
 Use GitHub's private vulnerability reporting on this repository:
 
-**https://github.com/martintondel02/forgelite/security/advisories/new**
+**https://github.com/martintondel02/opengit/security/advisories/new**
 
 Include the affected commit/version, a minimal reproduction, the security impact, and any suggested mitigation. If GitHub private reporting is unavailable, contact the repository owner directly.
 

@@ -19,12 +19,12 @@ import {
  * Unit tests use an injected fake pool: no PostgreSQL server is required.
  *
  * An opt-in integration suite at the bottom runs against a real server when
- * `FORGELITE_TEST_POSTGRES_URL` is set, e.g.:
+ * `OPENGIT_TEST_POSTGRES_URL` is set, e.g.:
  *
- *   podman run --rm -d --name forgelite-pg-test \
- *     -e POSTGRES_PASSWORD=forgelite -p 127.0.0.1:55432:5432 postgres:17-alpine
- *   FORGELITE_TEST_POSTGRES_URL=postgres://postgres:forgelite@127.0.0.1:55432/postgres \
- *     npm test -w @forgelite/api
+ *   podman run --rm -d --name opengit-pg-test \
+ *     -e POSTGRES_PASSWORD=opengit -p 127.0.0.1:55432:5432 postgres:17-alpine
+ *   OPENGIT_TEST_POSTGRES_URL=postgres://postgres:opengit@127.0.0.1:55432/postgres \
+ *     npm test -w @opengit/api
  *
  * The suite is skipped by default and creates/drops its own uniquely named table.
  */
@@ -121,7 +121,7 @@ function makeStore(overrides: Partial<PostgresSessionStoreOptions> = {}): {
 } {
   const pool = new FakePool()
   const store = new PostgresSessionStore({
-    connectionString: 'postgres://forgelite:not-a-real-secret@db.example.test:5432/forgelite',
+    connectionString: 'postgres://opengit:not-a-real-secret@db.example.test:5432/opengit',
     pool,
     sweepIntervalMs: 0,
     now: () => NOW,
@@ -190,7 +190,7 @@ describe('PostgresSessionStore schema bootstrap', () => {
     const pool = new FakePool()
     pool.schemaError = new Error('database is starting up')
     const store = new PostgresSessionStore({
-      connectionString: 'postgres://forgelite:not-a-real-secret@db.example.test:5432/forgelite',
+      connectionString: 'postgres://opengit:not-a-real-secret@db.example.test:5432/opengit',
       pool,
       sweepIntervalMs: 0,
       now: () => NOW,
@@ -457,10 +457,10 @@ describe('PostgresSessionStore cleanup and disposal', () => {
 })
 
 // ---------------------------------------------------------------------------
-// Opt-in integration suite (skipped unless FORGELITE_TEST_POSTGRES_URL is set).
+// Opt-in integration suite (skipped unless OPENGIT_TEST_POSTGRES_URL is set).
 // ---------------------------------------------------------------------------
 
-const POSTGRES_TEST_URL = process.env.FORGELITE_TEST_POSTGRES_URL ?? ''
+const POSTGRES_TEST_URL = process.env.OPENGIT_TEST_POSTGRES_URL ?? ''
 
 describe.skipIf(POSTGRES_TEST_URL === '')('PostgresSessionStore (live PostgreSQL)', () => {
   let admin: Pool
@@ -469,7 +469,7 @@ describe.skipIf(POSTGRES_TEST_URL === '')('PostgresSessionStore (live PostgreSQL
 
   beforeEach(async () => {
     admin = new Pool({ connectionString: POSTGRES_TEST_URL })
-    tableName = `forgelite_session_it_${Date.now().toString(36)}_${Math.random()
+    tableName = `opengit_session_it_${Date.now().toString(36)}_${Math.random()
       .toString(36)
       .slice(2, 8)}`
     store = new PostgresSessionStore({

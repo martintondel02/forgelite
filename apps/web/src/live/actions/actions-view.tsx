@@ -8,7 +8,7 @@ import {
   Search,
   Workflow,
 } from 'lucide-react';
-import type { WorkflowRunListResponse, WorkflowRunSummary } from '@forgelite/shared';
+import type { WorkflowRunListResponse, WorkflowRunSummary } from '@opengit/shared';
 import { Badge, Button, EmptyState, RelativeTime, Skeleton } from '../../components/ui';
 import { PageHeader } from '../../components/ops/primitives';
 import { plural } from '../../lib/utils';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SearchResponse } from '@forgelite/shared'
+import type { SearchResponse } from '@opengit/shared'
 import { registerSearchRoutes } from '../src/routes/search.js'
 import { buildMinimalTestApp } from './minimal-app.js'
 import {

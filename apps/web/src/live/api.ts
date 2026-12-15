@@ -2,10 +2,10 @@ import type {
   ApiErrorBody,
   DashboardResponse,
   SessionResponse,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 
 /**
- * Typed, same-origin client for the ForgeLite BFF.
+ * Typed, same-origin client for the OpenGit BFF.
  *
  * Security rules this file is responsible for:
  * - `credentials: 'include'` is the only browser credential: the HttpOnly
@@ -38,7 +38,7 @@ const MUTATING_METHODS = new Set<HttpMethod>(['POST', 'PUT', 'PATCH', 'DELETE'])
  * screen. The initial session check is excluded (it already means "signed
  * out") — see `suppressSessionExpiredEvent`.
  */
-export const SESSION_EXPIRED_EVENT = 'forgelite:session-expired';
+export const SESSION_EXPIRED_EVENT = 'opengit:session-expired';
 
 export interface SessionExpiredDetail {
   code: string;
@@ -112,7 +112,7 @@ function defaultMessage(status: number): string {
   if (status === 404) return 'The requested resource was not found.';
   if (status === 409) return 'That change conflicts with the current state.';
   if (status === 429) return 'Too many requests. Wait a moment and try again.';
-  if (status >= 500) return 'The ForgeLite API ran into a problem. Try again in a moment.';
+  if (status >= 500) return 'The OpenGit API ran into a problem. Try again in a moment.';
   return 'The request failed. Try again.';
 }
 
@@ -216,7 +216,7 @@ async function fetchWithTimeout(
     throw new ApiError({
       status: 0,
       code: 'network_error',
-      message: 'Could not reach the ForgeLite API. Check your connection and try again.',
+      message: 'Could not reach the OpenGit API. Check your connection and try again.',
       url,
     });
   } finally {
@@ -253,7 +253,7 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
       throw new ApiError({
         status: response.status,
         code: 'invalid_response',
-        message: 'The API returned a response ForgeLite could not read.',
+        message: 'The API returned a response OpenGit could not read.',
         url,
       });
     }

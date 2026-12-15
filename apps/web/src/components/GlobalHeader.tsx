@@ -56,12 +56,12 @@ export function GlobalHeader({ unreadCount }: { unreadCount: number }) {
     <header className="global-header">
       <div className="global-header__inner">
         <div className="global-header__left">
-          <a href="/" className="brand" aria-label="ForgeLite home">
+          <a href="/" className="brand" aria-label="OpenGit home">
             <span className="brand__mark">
-              <ForgeLogo />
+              <OpenGitLogo />
             </span>
             <span className="brand__word">
-              Forge<span>Lite</span>
+              Open<span>Git</span>
             </span>
           </a>
 
@@ -191,7 +191,7 @@ export function GlobalHeader({ unreadCount }: { unreadCount: number }) {
           type="button"
           className="global-search"
           onClick={() => openCommand('global')}
-          aria-label="Search ForgeLite, open command menu"
+          aria-label="Search OpenGit, open command menu"
         >
           <Search />
           <span className="global-search__placeholder">Search or jump to anything…</span>
@@ -392,28 +392,27 @@ export function GlobalHeader({ unreadCount }: { unreadCount: number }) {
   );
 }
 
-/** The ForgeLite mark, drawn inline to keep the header dependency-free. */
-function ForgeLogo() {
+/** The OpenGit mark, drawn inline to keep the header dependency-free. */
+function OpenGitLogo() {
   return (
     <svg width="27" height="27" viewBox="0 0 32 32" fill="none" aria-hidden="true">
       <defs>
-        <linearGradient id="forge-logo-grad" x1="4" y1="2" x2="28" y2="31" gradientUnits="userSpaceOnUse">
+        <linearGradient id="opengit-logo-grad" x1="4" y1="2" x2="28" y2="31" gradientUnits="userSpaceOnUse">
           <stop stopColor="#ff9a64" />
           <stop offset="0.52" stopColor="#f97844" />
           <stop offset="1" stopColor="#d9541e" />
         </linearGradient>
       </defs>
-      <rect width="32" height="32" rx="8.5" fill="url(#forge-logo-grad)" />
+      <rect width="32" height="32" rx="8.5" fill="url(#opengit-logo-grad)" />
+      <circle cx="15.2" cy="16" r="6.1" stroke="#25110a" strokeWidth="2.7" strokeOpacity="0.92" />
       <path
-        d="M9.4 9.25h13.55a.75.75 0 0 1 .72.96l-.3 1.12a1.75 1.75 0 0 1-1.69 1.3h-6.2a.6.6 0 0 0-.58.45l-.48 1.85a.6.6 0 0 0 .58.75h5.44a.75.75 0 0 1 .72.96l-.3 1.1a1.75 1.75 0 0 1-1.69 1.3h-4.7l-1.06 4.04a1.1 1.1 0 0 1-1.06.8H9.3a.75.75 0 0 1-.72-.96L9.4 9.25Z"
-        fill="#25110a"
-        fillOpacity="0.92"
+        d="M19.7 19.6 23 22.7"
+        stroke="#25110a"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+        strokeOpacity="0.92"
       />
-      <path
-        d="M22.9 7.1c.25 1.72 1.1 2.57 2.8 2.8-1.7.24-2.55 1.1-2.8 2.82-.24-1.73-1.1-2.58-2.8-2.82 1.7-.23 2.56-1.08 2.8-2.8Z"
-        fill="#fff3e8"
-        fillOpacity="0.92"
-      />
+      <circle cx="24.4" cy="24.1" r="2.15" fill="#fff3e8" fillOpacity="0.95" />
       <rect x="0.6" y="0.6" width="30.8" height="30.8" rx="8" stroke="#fff" strokeOpacity="0.14" strokeWidth="1.2" />
     </svg>
   );

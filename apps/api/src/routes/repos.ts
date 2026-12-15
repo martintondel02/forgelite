@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { FileResponse, SearchResponse, SearchResult, TreeResponse } from '@forgelite/shared'
+import type { FileResponse, SearchResponse, SearchResult, TreeResponse } from '@opengit/shared'
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
 import { TimedCache } from '../lib/cache.js'

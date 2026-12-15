@@ -12,7 +12,7 @@ import type {
   PullReviewer,
   PullReviewState,
   PullTimelineItem,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import type {
   ForgejoCommitListItem,
   ForgejoCommitStatus,

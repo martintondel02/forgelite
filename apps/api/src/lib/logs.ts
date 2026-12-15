@@ -2,7 +2,7 @@
  * Workflow-log normalization for the Actions BFF read slice.
  *
  * Forgejo serves runner output as plain text: UTF-8 with CRLF line endings and
- * embedded ANSI SGR escape sequences. The ForgeLite contract transports that
+ * embedded ANSI SGR escape sequences. The OpenGit contract transports that
  * output inside JSON (`WorkflowLogResponse.text`), so this module applies the
  * only transformations the BFF is allowed to make:
  *

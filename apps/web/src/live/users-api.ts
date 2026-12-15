@@ -1,12 +1,12 @@
 import type {
-  ForgeLiteUser,
-  ForgeLiteUserProfile,
+  OpenGitUser,
+  OpenGitUserProfile,
   RepoSummary,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import { ApiError, apiRequest } from './api.ts';
 
 /**
- * Client for `GET /api/users/:login` → shared `ForgeLiteUserProfile`.
+ * Client for `GET /api/users/:login` → shared `OpenGitUserProfile`.
  *
  * The BFF owns the Forgejo mapping; this module only normalises the transport
  * payload defensively so a malformed profile can never crash the profile
@@ -33,7 +33,7 @@ function finiteNumber(value: unknown): number {
     : 0;
 }
 
-function normalizeUser(raw: unknown): ForgeLiteUser | null {
+function normalizeUser(raw: unknown): OpenGitUser | null {
   if (!raw || typeof raw !== 'object') return null;
   const record = raw as Record<string, unknown>;
   const login = trimmed(record.login);
@@ -89,7 +89,7 @@ function normalizeRepository(raw: unknown, index: number): RepoSummary | null {
 }
 
 /** Returns `null` when the payload is not a usable user profile. */
-export function normalizeUserProfile(raw: unknown): ForgeLiteUserProfile | null {
+export function normalizeUserProfile(raw: unknown): OpenGitUserProfile | null {
   if (!raw || typeof raw !== 'object') return null;
   const record = raw as Record<string, unknown>;
   const user = normalizeUser(record.user);
@@ -126,7 +126,7 @@ export interface FetchUserProfileOptions {
 export async function fetchUserProfile(
   login: string,
   options: FetchUserProfileOptions = {},
-): Promise<ForgeLiteUserProfile> {
+): Promise<OpenGitUserProfile> {
   const url = userProfilePath(login);
   const payload = await apiRequest<unknown>(url, { signal: options.signal });
   const profile = normalizeUserProfile(payload);
@@ -134,7 +134,7 @@ export async function fetchUserProfile(
     throw new ApiError({
       status: 502,
       code: 'invalid_response',
-      message: 'The API returned a user profile ForgeLite could not read.',
+      message: 'The API returned a user profile OpenGit could not read.',
       url,
     });
   }

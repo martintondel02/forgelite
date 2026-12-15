@@ -2,7 +2,7 @@ import type {
   SearchResponse,
   SearchResult,
   SearchResultKind,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import { apiRequest } from '../api.ts';
 import { appRelativeHref } from './app-href.ts';
 
@@ -10,7 +10,7 @@ import { appRelativeHref } from './app-href.ts';
  * Typed client for the shared global-search endpoint.
  *
  * Contract: `GET /api/search?q=&limit=8` → `SearchResponse` from
- * `@forgelite/shared`. Search is read-only, so it uses the same `apiRequest`
+ * `@opengit/shared`. Search is read-only, so it uses the same `apiRequest`
  * client (same-origin cookie, AbortSignal forwarding, `ApiError`
  * normalisation) as the rest of the live slice.
  *

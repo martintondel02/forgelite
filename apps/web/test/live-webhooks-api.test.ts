@@ -69,7 +69,7 @@ function jsonResponse(status: number, body: unknown): Response {
 
 const WEBHOOK = {
   id: 12,
-  url: 'https://ci.example.test/hooks/forgelite',
+  url: 'https://ci.example.test/hooks/opengit',
   contentType: 'json',
   events: ['push', 'pull_request'],
   active: true,
@@ -121,7 +121,7 @@ test('createRepositoryWebhook POSTs the request with the CSRF header', async () 
   queued.push(jsonResponse(201, WEBHOOK));
 
   const created = await createRepositoryWebhook('nimbus-labs', 'nimbus', {
-    url: 'https://ci.example.test/hooks/forgelite',
+    url: 'https://ci.example.test/hooks/opengit',
     contentType: 'json',
     events: ['push'],
     active: true,
@@ -132,7 +132,7 @@ test('createRepositoryWebhook POSTs the request with the CSRF header', async () 
   assert.equal(calls[0]?.method, 'POST');
   assert.equal(calls[0]?.headers['X-CSRF-Token'], 'csrf-hooks');
   assert.deepEqual(calls[0]?.body, {
-    url: 'https://ci.example.test/hooks/forgelite',
+    url: 'https://ci.example.test/hooks/opengit',
     contentType: 'json',
     events: ['push'],
     active: true,

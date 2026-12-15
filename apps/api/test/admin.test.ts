@@ -3,7 +3,7 @@ import type {
   AdminOverview,
   AdminRunnerListResponse,
   AdminUserListResponse,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import {
   buildTestApp,
   createTestSession,

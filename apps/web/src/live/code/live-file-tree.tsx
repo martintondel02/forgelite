@@ -7,7 +7,7 @@ import {
   CornerUpLeft,
   RefreshCw,
 } from 'lucide-react';
-import type { TreeEntry } from '@forgelite/shared';
+import type { TreeEntry } from '@opengit/shared';
 import { Skeleton } from '../../components/ui';
 import { FileIcon } from '../../components/code/FileIcon';
 import { cn } from '../../lib/utils';

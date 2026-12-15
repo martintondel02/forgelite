@@ -163,7 +163,7 @@ export function AdminView({ section }: AdminViewProps) {
   const [lastChecked, setLastChecked] = useState(() => new Date().toISOString());
   const [checking, setChecking] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
-  const [upgradeScheduled, setUpgradeScheduled] = useStoredState('forgelite.admin.upgradeScheduled', false);
+  const [upgradeScheduled, setUpgradeScheduled] = useStoredState('opengit.admin.upgradeScheduled', false);
   const timers = useRef<number[]>([]);
 
   useEffect(() => () => timers.current.forEach((timer) => window.clearTimeout(timer)), []);
@@ -180,12 +180,12 @@ export function AdminView({ section }: AdminViewProps) {
       if (instanceInfo.updateAvailable) {
         setUpdateOpen(true);
         pushToast({
-          title: `ForgeLite ${instanceInfo.latestVersion} is available`,
+          title: `OpenGit ${instanceInfo.latestVersion} is available`,
           description: `You are running ${instanceInfo.version} on the ${instanceInfo.updateChannel} channel.`,
           variant: 'info',
         });
       } else {
-        pushToast({ title: 'You are on the latest stable release', description: `ForgeLite ${instanceInfo.version}`, variant: 'success' });
+        pushToast({ title: 'You are on the latest stable release', description: `OpenGit ${instanceInfo.version}`, variant: 'success' });
       }
     }, 900);
     timers.current.push(timer);
@@ -193,7 +193,7 @@ export function AdminView({ section }: AdminViewProps) {
 
   function downloadDiagnostics() {
     const body = [
-      `ForgeLite diagnostics bundle`,
+      `OpenGit diagnostics bundle`,
       `instance: ${instanceInfo.name}`,
       `hostname: ${instanceInfo.hostname}`,
       `version: ${instanceInfo.version} (${instanceInfo.updateChannel})`,
@@ -212,7 +212,7 @@ export function AdminView({ section }: AdminViewProps) {
       `  runners: ${instanceTotals.activeRunners}/${instanceTotals.totalRunners} active`,
       `  storage: ${storageUsage.usedGb} GB / ${storageUsage.totalGb} GB`,
     ].join('\n');
-    triggerDownload(`forgelite-diagnostics-${instanceInfo.version}.txt`, body);
+    triggerDownload(`opengit-diagnostics-${instanceInfo.version}.txt`, body);
     pushToast({ title: 'Diagnostics bundle downloaded', description: 'Secrets and tokens are excluded from the bundle.', variant: 'success' });
   }
 
@@ -228,12 +228,12 @@ export function AdminView({ section }: AdminViewProps) {
         description={
           <>
             <span className="mono">{instanceInfo.name}</span> · {instanceInfo.hostname} · {instanceInfo.region}. You
-            are an instance administrator on this ForgeLite deployment.
+            are an instance administrator on this OpenGit deployment.
           </>
         }
         meta={
           <>
-            <Badge variant="accent">ForgeLite {instanceInfo.version}</Badge>
+            <Badge variant="accent">OpenGit {instanceInfo.version}</Badge>
             <Badge variant="muted">{instanceInfo.updateChannel} channel</Badge>
             <Badge variant="muted">{instanceInfo.edition}</Badge>
             {upgradeScheduled ? (
@@ -338,7 +338,7 @@ export function AdminView({ section }: AdminViewProps) {
         open={updateOpen}
         onClose={() => setUpdateOpen(false)}
         size="lg"
-        title={`Upgrade to ForgeLite ${instanceInfo.latestVersion}`}
+        title={`Upgrade to OpenGit ${instanceInfo.latestVersion}`}
         description={`A newer release is available on the ${instanceInfo.updateChannel} channel. Upgrades run inside the maintenance window and keep the instance online.`}
         footer={
           <>
@@ -1036,7 +1036,7 @@ function RunnersPage() {
   const [removeTarget, setRemoveTarget] = useState<Runner | null>(null);
   const [runnerSetupOpen, setRunnerSetupOpen] = useState(false);
   const [registrationToken, setRegistrationToken] = useStoredState(
-    'forgelite.runnerRegistrationToken',
+    'opengit.runnerRegistrationToken',
     runnerRegistrationToken.token,
   );
   const [tokenRevealed, setTokenRevealed] = useState(false);
@@ -1541,7 +1541,7 @@ function AuditPage() {
     const csv = rows
       .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
       .join('\n');
-    triggerDownload(`forgelite-audit-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv;charset=utf-8');
+    triggerDownload(`opengit-audit-${new Date().toISOString().slice(0, 10)}.csv`, csv, 'text/csv;charset=utf-8');
   }
 
   return (
@@ -1696,7 +1696,7 @@ function AuditPage() {
                     target: selected.target,
                     ip: selected.ip,
                     instance: instanceInfo.name,
-                    source: 'forgelite.audit',
+                    source: 'opengit.audit',
                   },
                   null,
                   2,

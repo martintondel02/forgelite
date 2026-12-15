@@ -386,7 +386,7 @@ export function createCommit(message: string, author: string, content: string, p
     sha,
     shortSha: sha.slice(0, 7),
     message,
-    body: `Authored in the ForgeLite file editor by ${author}.`,
+    body: `Authored in the OpenGit file editor by ${author}.`,
     author,
     date: ago({ seconds: 1 }),
     additions: lines.length,

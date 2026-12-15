@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PullRequestDetail } from '@forgelite/shared'
+import type { PullRequestDetail } from '@opengit/shared'
 import { parseUnifiedDiff } from '../src/lib/diff.js'
 import { toPullChecks } from '../src/forgejo/pulls-mappers.js'
 import {
@@ -688,7 +688,7 @@ describe('POST pull merge', () => {
         strategy: 'squash',
         deleteBranch: true,
         title: 'Add retries',
-        message: 'Merged via ForgeLite',
+        message: 'Merged via OpenGit',
         headCommitId: 'head-sha',
       },
     })
@@ -704,7 +704,7 @@ describe('POST pull merge', () => {
       Do: 'squash',
       delete_branch_after_merge: true,
       MergeTitleField: 'Add retries',
-      MergeMessageField: 'Merged via ForgeLite',
+      MergeMessageField: 'Merged via OpenGit',
       head_commit_id: 'head-sha',
     })
     await app.close()

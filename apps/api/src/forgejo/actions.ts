@@ -1,11 +1,11 @@
 /**
- * Forgejo Actions DTOs and mappers for the ForgeLite BFF read slice.
+ * Forgejo Actions DTOs and mappers for the OpenGit BFF read slice.
  *
  * Forgejo's action API (verified against Forgejo 17.0.3; unchanged on the 18
  * development line) exposes a single `status` string on runs, jobs and steps
  * that mixes lifecycle states (`unknown`, `waiting`, `running`, `blocked`) with
  * terminal conclusions (`success`, `failure`, `cancelled`, `skipped`). There is
- * no separate `conclusion` field. The shared ForgeLite contract splits the two
+ * no separate `conclusion` field. The shared OpenGit contract splits the two
  * concepts, so every mapper funnels through {@link splitWorkflowStatus}.
  *
  * Field names here follow the native Forgejo DTOs (`title`, `workflow_id`,
@@ -22,7 +22,7 @@ import type {
   WorkflowRunStatus,
   WorkflowRunSummary,
   WorkflowStep,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import { nonEmptyString } from './mappers.js'
 import type { ForgejoUser } from './types.js'
 
@@ -144,7 +144,7 @@ const STATUS_BY_NAME: Readonly<Record<string, WorkflowRunStatus>> = {
   finished: 'completed',
 }
 
-/** Terminal outcomes the ForgeLite contract cannot express; still "completed". */
+/** Terminal outcomes the OpenGit contract cannot express; still "completed". */
 const CONCLUSIONLESS_TERMINAL = new Set(['neutral', 'stale'])
 
 function normalizeToken(value: unknown): string | null {

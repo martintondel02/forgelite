@@ -10,7 +10,7 @@ import type {
   RepoListResponse,
   RepoSummary,
   ResolvePullThreadResponse,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import { apiRequest } from './api.ts';
 
 /**
@@ -18,7 +18,7 @@ import { apiRequest } from './api.ts';
  *
  * Mutations go through the shared client, so they automatically use
  * `credentials: 'include'` and the in-memory `X-CSRF-Token`. Responses are the
- * shared transport contracts from `@forgelite/shared`; mapping to the
+ * shared transport contracts from `@opengit/shared`; mapping to the
  * prototype's view models happens in `pr-adapter.ts`.
  */
 

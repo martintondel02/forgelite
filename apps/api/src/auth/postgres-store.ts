@@ -28,7 +28,7 @@ export interface PostgresSessionStoreOptions {
   now?: () => number
   /** Expired-row cleanup interval in milliseconds; `0` disables the sweeper. */
   sweepIntervalMs?: number
-  /** Simple SQL identifier for the session table; defaults to `forgelite_session`. */
+  /** Simple SQL identifier for the session table; defaults to `opengit_session`. */
   tableName?: string
 }
 
@@ -45,7 +45,7 @@ export interface PostgresSessionQueryResult {
   rows: ReadonlyArray<Record<string, unknown>>
 }
 
-export const DEFAULT_SESSION_TABLE = 'forgelite_session'
+export const DEFAULT_SESSION_TABLE = 'opengit_session'
 export const DEFAULT_SESSION_SWEEP_INTERVAL_MS = 60_000
 /** A readiness probe must fail fast instead of waiting on a dead socket. */
 export const SESSION_HEALTH_TIMEOUT_MS = 2_000
@@ -159,7 +159,7 @@ export class PostgresSessionStore implements SessionStore {
     const table = quoteTableName(this.tableName)
     this.pool =
       options.pool ??
-      new Pool({ connectionString: options.connectionString, application_name: 'forgelite-api' })
+      new Pool({ connectionString: options.connectionString, application_name: 'opengit-api' })
     this.now = options.now ?? Date.now
     this.sweepIntervalMs =
       options.sweepIntervalMs === undefined

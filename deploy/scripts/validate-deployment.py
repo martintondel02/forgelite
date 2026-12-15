@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Static validation for the ForgeLite deployment artifacts.
+"""Static validation for the OpenGit deployment artifacts.
 
 This script runs without Docker (Docker is not required to check the files):
 it validates YAML syntax and enforces the deployment invariants from
-docs/FORGELITE_PRODUCTION_SPEC.md §5.3, §6 and Appendices B/C:
+docs/OPENGIT_PRODUCTION_SPEC.md §5.3, §6 and Appendices B/C:
 
   * Compose: rootless Forgejo pinned, PostgreSQL 17, Caddy 2, dedicated internal
     api network with the fixed BFF address 172.30.0.10, reverse-proxy API auth
@@ -139,15 +139,15 @@ def check_env_example(compose_text: str, compose: dict) -> None:
         "APP_HOST",
         "GIT_HOST",
         "ACME_EMAIL",
-        "FORGELITE_IMAGE",
+        "OPENGIT_IMAGE",
         "PUBLIC_SSH_PORT",
         "POSTGRES_USER",
         "POSTGRES_DB",
         "POSTGRES_PASSWORD",
         "FORGEJO_SECRET_KEY",
         "FORGEJO_JWT_SECRET",
-        "FORGELITE_DB_PASSWORD",
-        "FORGELITE_DATABASE_URL",
+        "OPENGIT_DB_PASSWORD",
+        "OPENGIT_DATABASE_URL",
         "OIDC_CLIENT_ID",
         "OIDC_CLIENT_SECRET",
         "SESSION_SECRET",
@@ -155,7 +155,7 @@ def check_env_example(compose_text: str, compose: dict) -> None:
     }
     check(required <= set(env_values), f".env.example: missing required keys: {sorted(required - set(env_values))}")
 
-    for key in required - {"APP_HOST", "GIT_HOST", "ACME_EMAIL", "FORGELITE_IMAGE", "PUBLIC_SSH_PORT", "POSTGRES_USER", "POSTGRES_DB", "COOKIE_SECURE"}:
+    for key in required - {"APP_HOST", "GIT_HOST", "ACME_EMAIL", "OPENGIT_IMAGE", "PUBLIC_SSH_PORT", "POSTGRES_USER", "POSTGRES_DB", "COOKIE_SECURE"}:
         value = env_values.get(key, "")
         check(
             value.startswith("replace-with-"),
@@ -177,7 +177,7 @@ def check_compose() -> dict:
     if not compose:
         return {}
 
-    check(compose.get("name") == "forgelite", "compose: top-level name must be 'forgelite' for stable volume names")
+    check(compose.get("name") == "opengit", "compose: top-level name must be 'opengit' for stable volume names")
 
     services = compose.get("services", {}) or {}
     for name in ("secrets-preflight", "db", "forgejo", "forgejo-volume-init", "web", "caddy"):
@@ -236,7 +236,7 @@ def check_compose() -> dict:
         "compose: the BFF must trust X-Forwarded-For only from Caddy's 172.31.0.2/32",
     )
     check(
-        web_env.get("DATABASE_URL_FILE") == "/run/secrets/forgelite_database_url",
+        web_env.get("DATABASE_URL_FILE") == "/run/secrets/opengit_database_url",
         "compose: the BFF must receive its PostgreSQL session-store URL via DATABASE_URL_FILE",
     )
     check(
@@ -262,8 +262,8 @@ def check_compose() -> dict:
             "postgres_password",
             "forgejo_secret_key",
             "forgejo_jwt_secret",
-            "forgelite_db_password",
-            "forgelite_database_url",
+            "opengit_db_password",
+            "opengit_database_url",
             "session_secret",
             "oidc_client_secret",
         },
@@ -382,8 +382,8 @@ def check_compose() -> dict:
         )
 
     check(
-        {"session_secret", "oidc_client_secret", "forgelite_database_url"} <= service_secret_names(web),
-        "compose: the BFF must receive session_secret, oidc_client_secret and forgelite_database_url",
+        {"session_secret", "oidc_client_secret", "opengit_database_url"} <= service_secret_names(web),
+        "compose: the BFF must receive session_secret, oidc_client_secret and opengit_database_url",
     )
     check(
         {"postgres_password", "forgejo_secret_key", "forgejo_jwt_secret"}
@@ -392,12 +392,12 @@ def check_compose() -> dict:
     )
     db = services.get("db", {}) or {}
     check(
-        {"postgres_password", "forgelite_db_password"} <= service_secret_names(db),
+        {"postgres_password", "opengit_db_password"} <= service_secret_names(db),
         "compose: PostgreSQL must receive its superuser and BFF database secrets",
     )
     db_env = db.get("environment", {}) or {}
     check(
-        db_env.get("FORGELITE_DB_PASSWORD_FILE") == "/run/secrets/forgelite_db_password",
+        db_env.get("OPENGIT_DB_PASSWORD_FILE") == "/run/secrets/opengit_db_password",
         "compose: PostgreSQL must receive the BFF database password for the first-boot init script",
     )
     check(
@@ -410,8 +410,8 @@ def check_compose() -> dict:
         "postgres_password",
         "forgejo_secret_key",
         "forgejo_jwt_secret",
-        "forgelite_db_password",
-        "forgelite_database_url",
+        "opengit_db_password",
+        "opengit_database_url",
         "session_secret",
         "oidc_client_secret",
     ):
@@ -563,7 +563,7 @@ def check_scripts() -> None:
         return
     for relative in (
         "deploy/docker-entrypoint.sh",
-        "deploy/postgres/init/01-create-forgelite-db.sh",
+        "deploy/postgres/init/01-create-opengit-db.sh",
         "deploy/scripts/preflight-secrets.sh",
     ):
         check((ROOT / relative).is_file(), f"{relative}: file is missing")
@@ -591,8 +591,8 @@ def check_scripts() -> None:
         "postgres_password": "correct-horse-battery-staple-1",
         "forgejo_secret_key": "a" * 32,
         "forgejo_jwt_secret": "A" * 20 + "-" + "b" * 11 + "_" + "c" * 10,  # 43 chars
-        "forgelite_db_password": "correct-horse-battery-staple-2",
-        "forgelite_database_url": "postgres://forgelite_app:correct-horse-battery-staple-2@db:5432/forgelite",
+        "opengit_db_password": "correct-horse-battery-staple-2",
+        "opengit_database_url": "postgres://opengit_app:correct-horse-battery-staple-2@db:5432/opengit",
         "session_secret": "correct-horse-battery-staple-3",
         "oidc_client_secret": "correct-horse-battery-staple-4",
     }
@@ -636,15 +636,15 @@ def check_scripts() -> None:
             "preflight-secrets.sh must reject a malformed Forgejo JWT secret",
         )
         check(
-            run_preflight(tmp, overrides={"forgelite_database_url": "replace-with-postgres-url"}) != 0,
+            run_preflight(tmp, overrides={"opengit_database_url": "replace-with-postgres-url"}) != 0,
             "preflight-secrets.sh must reject a placeholder BFF database URL",
         )
         check(
-            run_preflight(tmp, overrides={"forgelite_database_url": "mysql://forgelite_app:pw@db:3306/forgelite"}) != 0,
+            run_preflight(tmp, overrides={"opengit_database_url": "mysql://opengit_app:pw@db:3306/opengit"}) != 0,
             "preflight-secrets.sh must reject a non-PostgreSQL BFF database URL",
         )
         check(
-            run_preflight(tmp, overrides={"forgelite_database_url": "postgres://forgelite_app:pw@db:5432"}) != 0,
+            run_preflight(tmp, overrides={"opengit_database_url": "postgres://opengit_app:pw@db:5432"}) != 0,
             "preflight-secrets.sh must reject a BFF database URL without a database name",
         )
 
@@ -689,7 +689,7 @@ def check_docs() -> None:
     check("digest" in readme.lower(), "README: must document digest pinning")
     check("@sha256:<digest>" in compose, "compose: must keep the replace-with-digest reminder for release pinning")
     # Durable PostgreSQL session-store wiring must be documented consistently.
-    check("FORGELITE_DATABASE_URL" in readme, "README: must document FORGELITE_DATABASE_URL")
+    check("OPENGIT_DATABASE_URL" in readme, "README: must document OPENGIT_DATABASE_URL")
     check(
         "PostgreSQL" in readme and "durable" in readme,
         "README: must describe PostgreSQL-backed durable sessions",

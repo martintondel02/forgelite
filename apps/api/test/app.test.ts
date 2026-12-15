@@ -112,7 +112,7 @@ describe('health and readiness', () => {
     const elapsed = Date.now() - startedAt
     expect(health.statusCode).toBe(200)
     // No snapshot yet: the route reports the cached default, never the probe.
-    expect(health.json()).toMatchObject({ ok: true, service: 'forgelite-api', upstream: 'unavailable' })
+    expect(health.json()).toMatchObject({ ok: true, service: 'opengit-api', upstream: 'unavailable' })
     expect(health.headers['x-frame-options']).toBe('DENY')
     expect(health.headers['content-security-policy']).toContain("frame-ancestors 'none'")
     // The probe takes 750 ms; a healthcheck with a 5 s timeout must not wait.
@@ -311,7 +311,7 @@ describe('session and config', () => {
     const config = await app.inject({ method: 'GET', url: '/api/config' })
     expect(config.statusCode).toBe(200)
     expect(config.json()).toMatchObject({
-      appName: 'ForgeLite',
+      appName: 'OpenGit',
       publicGitUrl: 'https://git.example.test',
       publicSshPort: 2222,
       forgejoPublicUrl: 'https://git.example.test',
@@ -781,7 +781,7 @@ describe('auth routes', () => {
     expect(state.length).toBeGreaterThan(20)
 
     const flowCookies = cookiesFromHeaders(login.headers)
-    const flowCookie = readSetCookie(flowCookies, 'forgelite_oidc')
+    const flowCookie = readSetCookie(flowCookies, 'opengit_oidc')
     expect(flowCookie).not.toBeNull()
     expect(flowCookies.join(';')).toContain('HttpOnly')
     expect(flowCookies.join(';')).toContain('SameSite=Lax')
@@ -797,7 +797,7 @@ describe('auth routes', () => {
     expect(JSON.stringify(callback.headers)).not.toContain('SECRET-REFRESH-TOKEN')
 
     const sessionCookies = cookiesFromHeaders(callback.headers)
-    const sessionCookie = readSetCookie(sessionCookies, 'forgelite_session')
+    const sessionCookie = readSetCookie(sessionCookies, 'opengit_session')
     expect(sessionCookie).not.toBeNull()
     expect(sessionCookies.join(';')).toContain('HttpOnly')
     expect(store.size()).toBe(1)
@@ -838,7 +838,7 @@ describe('auth routes', () => {
     const login = await app.inject({ method: 'GET', url: '/auth/login' })
     const location = new URL(String(login.headers.location))
     const state = location.searchParams.get('state') ?? ''
-    const flowCookie = readSetCookie(cookiesFromHeaders(login.headers), 'forgelite_oidc')
+    const flowCookie = readSetCookie(cookiesFromHeaders(login.headers), 'opengit_oidc')
 
     const callback = await app.inject({
       method: 'GET',
@@ -847,7 +847,7 @@ describe('auth routes', () => {
     })
     expect(callback.statusCode).toBe(302)
     expect(callback.headers.location).toBe('/?auth_error=missing_id_token')
-    expect(readSetCookie(cookiesFromHeaders(callback.headers), 'forgelite_session')).toBeNull()
+    expect(readSetCookie(cookiesFromHeaders(callback.headers), 'opengit_session')).toBeNull()
     expect(store.size()).toBe(0)
     await app.close()
   })
@@ -855,7 +855,7 @@ describe('auth routes', () => {
   it('rejects a callback with a mismatched state before exchanging the code', async () => {
     const { app, store } = await buildTestApp([oidcDiscoveryRoute])
     const login = await app.inject({ method: 'GET', url: '/auth/login' })
-    const flowCookie = readSetCookie(cookiesFromHeaders(login.headers), 'forgelite_oidc')
+    const flowCookie = readSetCookie(cookiesFromHeaders(login.headers), 'opengit_oidc')
 
     const callback = await app.inject({
       method: 'GET',
@@ -929,10 +929,10 @@ describe('auth routes', () => {
 
 describe('SPA hosting', () => {
   it('serves index.html for client routes and JSON errors for API routes', async () => {
-    const webDist = await mkdtemp(join(tmpdir(), 'forgelite-web-'))
+    const webDist = await mkdtemp(join(tmpdir(), 'opengit-web-'))
     await writeFile(
       join(webDist, 'index.html'),
-      '<!doctype html><html><body><div id="root">forgelite-marker</div></body></html>',
+      '<!doctype html><html><body><div id="root">opengit-marker</div></body></html>',
       'utf8',
     )
     const { app } = await buildTestApp([], { WEB_DIST: webDist })
@@ -940,11 +940,11 @@ describe('SPA hosting', () => {
     const spaRoute = await app.inject({ method: 'GET', url: '/repos/acme/proj/tree/main' })
     expect(spaRoute.statusCode).toBe(200)
     expect(spaRoute.headers['content-type']).toContain('text/html')
-    expect(spaRoute.body).toContain('forgelite-marker')
+    expect(spaRoute.body).toContain('opengit-marker')
 
     const root = await app.inject({ method: 'GET', url: '/' })
     expect(root.statusCode).toBe(200)
-    expect(root.body).toContain('forgelite-marker')
+    expect(root.body).toContain('opengit-marker')
 
     // Dotted repository file/blob paths are SPA routes, not static assets.
     for (const url of [
@@ -957,7 +957,7 @@ describe('SPA hosting', () => {
       const route = await app.inject({ method: 'GET', url })
       expect(route.statusCode, url).toBe(200)
       expect(route.headers['content-type'], url).toContain('text/html')
-      expect(route.body, url).toContain('forgelite-marker')
+      expect(route.body, url).toContain('opengit-marker')
     }
 
     const apiMissing = await app.inject({ method: 'GET', url: '/api/does-not-exist' })

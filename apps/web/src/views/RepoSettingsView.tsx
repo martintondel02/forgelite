@@ -335,14 +335,14 @@ function buildTestDelivery(webhook: Webhook, repo: Repo): WebhookDelivery {
     duration,
     deliveredAt: new Date().toISOString(),
     requestHeaders: {
-      'User-Agent': 'ForgeLite-Hookshot/1.8.3',
+      'User-Agent': 'OpenGit-Hookshot/1.8.3',
       'Content-Type': webhook.contentType,
-      'X-ForgeLite-Event': event,
-      'X-ForgeLite-Delivery': id,
-      'X-ForgeLite-Hook-Id': webhook.id,
-      'X-ForgeLite-Hook-Repo': `${repo.owner}/${repo.name}`,
+      'X-OpenGit-Event': event,
+      'X-OpenGit-Delivery': id,
+      'X-OpenGit-Hook-Id': webhook.id,
+      'X-OpenGit-Hook-Repo': `${repo.owner}/${repo.name}`,
       'X-Hub-Signature-256': `sha256=${fingerprintFor(id).slice(7).toLowerCase()}`,
-      'X-ForgeLite-Test': 'true',
+      'X-OpenGit-Test': 'true',
     },
     requestBody: body,
     responseHeaders: {
@@ -475,7 +475,7 @@ function LinkIcon() {
 function GeneralSection({ repo }: { repo: Repo }) {
   const { navigate, pushToast } = useApp();
   const [stored, setStored] = useStoredState<RepoGeneralState>(
-    `forgelite.repoSettings.${repo.id}`,
+    `opengit.repoSettings.${repo.id}`,
     generalSeed(repo),
   );
   const [draft, setDraft] = useState<RepoGeneralState>(stored);
@@ -669,7 +669,7 @@ function GeneralSection({ repo }: { repo: Repo }) {
 
       <SettingsCard
         title="Features"
-        description="Toggle the repository surfaces available in the ForgeLite shell."
+        description="Toggle the repository surfaces available in the OpenGit shell."
       >
         <div className="ops-toggle-list">
           <ToggleRow
@@ -912,7 +912,7 @@ function WebhooksSection({ repo }: { repo: Repo }) {
         <div>
           <h1 className="ops-settings-head__title">Webhooks</h1>
           <p className="ops-settings-head__desc">
-            ForgeLite signs every delivery with the webhook secret. Build receivers that verify{' '}
+            OpenGit signs every delivery with the webhook secret. Build receivers that verify{' '}
             <code className="mono">X-Hub-Signature-256</code> before trusting a payload.
           </p>
         </div>
@@ -1132,7 +1132,7 @@ function AddWebhookModal({
   repo: Repo;
   onCreated: (webhook: Webhook) => void;
 }) {
-  const [url, setUrl] = useState(`https://ci.${repo.owner}.dev/hooks/forgelite`);
+  const [url, setUrl] = useState(`https://ci.${repo.owner}.dev/hooks/opengit`);
   const [events, setEvents] = useState<string[]>(['push', 'pull_request']);
   const [contentType, setContentType] = useState<Webhook['contentType']>('application/json');
   const [secret, setSecret] = useState(generateSecret());
@@ -1142,7 +1142,7 @@ function AddWebhookModal({
 
   useEffect(() => {
     if (!open) return;
-    setUrl(`https://ci.${repo.owner}.dev/hooks/forgelite`);
+    setUrl(`https://ci.${repo.owner}.dev/hooks/opengit`);
     setEvents(['push', 'pull_request']);
     setContentType('application/json');
     setSecret(generateSecret());
@@ -1161,7 +1161,7 @@ function AddWebhookModal({
       onClose={onClose}
       size="lg"
       title="Add webhook"
-      description="ForgeLite sends a POST request to this endpoint with a JSON (or form-encoded) payload for each selected event."
+      description="OpenGit sends a POST request to this endpoint with a JSON (or form-encoded) payload for each selected event."
       footer={
         <>
           <span className="modal-footer__hint">
@@ -1201,7 +1201,7 @@ function AddWebhookModal({
             spellCheck={false}
           />
           <span className="field-hint">
-            {urlValid ? 'ForgeLite sends the X-Hub-Signature-256 header with every delivery.' : 'Enter a full https:// URL.'}
+            {urlValid ? 'OpenGit sends the X-Hub-Signature-256 header with every delivery.' : 'Enter a full https:// URL.'}
           </span>
         </label>
 
@@ -1367,7 +1367,7 @@ function DeliveryDrawer({
             <span className="ops-method mono">POST</span>
             <code className="mono grow truncate">{webhook.url}</code>
             <CopyButton
-              value={`curl -X POST ${webhook.url} -H 'X-ForgeLite-Event: ${delivery.event}' -d '${delivery.requestBody.replace(/'/g, "'\\''")}'`}
+              value={`curl -X POST ${webhook.url} -H 'X-OpenGit-Event: ${delivery.event}' -d '${delivery.requestBody.replace(/'/g, "'\\''")}'`}
               label="Copy as cURL"
             />
           </div>
@@ -1404,7 +1404,7 @@ function DeliveryDrawer({
               </span>
             ) : (
               <span className="text-danger">
-                <CircleAlert /> The receiver did not acknowledge. ForgeLite retried this delivery with backoff.
+                <CircleAlert /> The receiver did not acknowledge. OpenGit retried this delivery with backoff.
               </span>
             )}
           </div>
@@ -1421,15 +1421,15 @@ function DeliveryDrawer({
 function AccessSection({ repo }: { repo: Repo }) {
   const { pushToast } = useApp();
   const [members, setMembers] = useStoredState<Member[]>(
-    `forgelite.repoMembers.${repo.id}`,
+    `opengit.repoMembers.${repo.id}`,
     seedMembers[repo.id] ?? seedMembers.nimbus,
   );
   const [invites, setInvites] = useStoredState<Invite[]>(
-    `forgelite.repoInvites.${repo.id}`,
+    `opengit.repoInvites.${repo.id}`,
     seedInvites[repo.id] ?? [],
   );
   const [keys, setKeys] = useStoredState<DeployKey[]>(
-    `forgelite.repoDeployKeys.${repo.id}`,
+    `opengit.repoDeployKeys.${repo.id}`,
     seedDeployKeys[repo.id] ?? [],
   );
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -1789,7 +1789,7 @@ function AccessSection({ repo }: { repo: Repo }) {
 function IntegrationsSection({ repo, connectedCount }: { repo: Repo; connectedCount: number }) {
   const { pushToast } = useApp();
   const [integrations, setIntegrations] = useStoredState<IntegrationState[]>(
-    `forgelite.repoIntegrations.${repo.id}`,
+    `opengit.repoIntegrations.${repo.id}`,
     INTEGRATION_CATALOG.map((item) => ({
       id: item.id,
       connected: Boolean(item.connectedBy),

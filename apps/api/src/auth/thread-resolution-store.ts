@@ -1,5 +1,5 @@
 import { Pool } from 'pg'
-import type { PullActor } from '@forgelite/shared'
+import type { PullActor } from '@opengit/shared'
 
 /**
  * BFF-local resolve overlay for inline review threads (spec 5.7
@@ -28,7 +28,7 @@ export interface ThreadResolutionStore {
   dispose(): Promise<void>
 }
 
-export const DEFAULT_THREAD_RESOLUTION_TABLE = 'forgelite_review_thread_resolution'
+export const DEFAULT_THREAD_RESOLUTION_TABLE = 'opengit_review_thread_resolution'
 
 const TABLE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/
 
@@ -94,7 +94,7 @@ export interface PostgresThreadResolutionStoreOptions {
   connectionString: string
   /** Optional pool override (tests or a lifecycle-managed pool). */
   pool?: PostgresThreadResolutionPool
-  /** Simple SQL identifier; defaults to `forgelite_review_thread_resolution`. */
+  /** Simple SQL identifier; defaults to `opengit_review_thread_resolution`. */
   tableName?: string
 }
 
@@ -148,7 +148,7 @@ export class PostgresThreadResolutionStore implements ThreadResolutionStore {
       options.pool ??
       new Pool({
         connectionString: options.connectionString,
-        application_name: 'forgelite-api',
+        application_name: 'opengit-api',
       })
 
     this.sql = {

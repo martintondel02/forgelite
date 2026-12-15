@@ -52,7 +52,7 @@ const LiveRoot = lazy(() =>
 );
 
 /**
- * ForgeLite entry point.
+ * OpenGit entry point.
  *
  * - Default build: the original, fully interactive prototype (`DemoApp`).
  * - `VITE_LIVE_API=true`: the opt-in live production app. It is code-split so
@@ -67,7 +67,7 @@ export function App() {
   );
 }
 
-const THEME_STORAGE_KEY = 'forgelite-theme';
+const THEME_STORAGE_KEY = 'opengit-theme';
 const MAX_TOASTS = 3;
 
 function initialTheme(): Theme {
@@ -363,7 +363,7 @@ function DemoApp() {
       'user-profile': route.userLogin ? `@${route.userLogin}` : 'Profile',
       'not-found': 'Not found',
     };
-    document.title = `ForgeLite · ${labels[route.view] ?? 'Developer platform'}`;
+    document.title = `OpenGit · ${labels[route.view] ?? 'Developer platform'}`;
   }, [route]);
 
   /* ---------------------------- derived data --------------------------- */
@@ -447,7 +447,7 @@ function DemoApp() {
         <NotFoundView
           code="404"
           title="Repository not found"
-          body={`We couldn't find ${route.owner ?? 'that owner'}/${route.repo ?? 'that repository'} on this ForgeLite instance. It may be private, renamed, or removed.`}
+          body={`We couldn't find ${route.owner ?? 'that owner'}/${route.repo ?? 'that repository'} on this OpenGit instance. It may be private, renamed, or removed.`}
         />
       );
     }

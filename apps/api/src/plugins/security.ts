@@ -42,7 +42,7 @@ export function registerSecurityHooks(
       throw new ApiError(
         403,
         'origin_not_allowed',
-        'This request did not come from the ForgeLite app origin.',
+        'This request did not come from the OpenGit app origin.',
       )
     }
 

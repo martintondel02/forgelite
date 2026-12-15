@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CircleDot, Plus } from 'lucide-react';
-import type { IssueDetail } from '@forgelite/shared';
+import type { IssueDetail } from '@opengit/shared';
 import { Button, Markdown, Modal, SegmentedControl } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import { ApiError, errorMessage } from '../api';
@@ -108,7 +108,7 @@ export function LiveNewIssueModal({
       description={
         <>
           Open an issue in <span className="mono">{owner}/{repo}</span>. It is created through the
-          ForgeLite API and appears on this list after it has been stored.
+          OpenGit API and appears on this list after it has been stored.
         </>
       }
       size="lg"

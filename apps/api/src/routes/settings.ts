@@ -4,7 +4,7 @@ import type {
   CreatePersonalAccessTokenResponse,
   PersonalAccessToken,
   UserSettings,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import type { Services } from '../context.js'
 import type { AuthenticatedSession } from '../auth/sessions.js'
 import { requireSession } from '../plugins/session.js'

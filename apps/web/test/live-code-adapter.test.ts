@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { FileResponse, RepoSummary, TreeEntry } from '@forgelite/shared';
+import type { FileResponse, RepoSummary, TreeEntry } from '@opengit/shared';
 import type { CodeBranchInfo, CodeTagInfo } from '../src/live/code/live-code-api.ts';
 import {
   absoluteAppUrl,

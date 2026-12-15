@@ -1,6 +1,6 @@
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import type { IssueListResponse } from '@forgelite/shared';
+import type { IssueListResponse } from '@opengit/shared';
 import { ApiError, setCsrfToken } from '../src/live/api.ts';
 import {
   buildIssueListQuery,

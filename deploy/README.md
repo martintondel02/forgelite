@@ -1,7 +1,7 @@
-# ForgeLite deployment stack
+# OpenGit deployment stack
 
-Reference Docker Compose deployment for **profile 1 ("ForgeLite Box")** from
-[`docs/FORGELITE_PRODUCTION_SPEC.md`](../docs/FORGELITE_PRODUCTION_SPEC.md)
+Reference Docker Compose deployment for **profile 1 ("OpenGit Box")** from
+[`docs/OPENGIT_PRODUCTION_SPEC.md`](../docs/OPENGIT_PRODUCTION_SPEC.md)
 (spec §5.3, §6, Appendix B/C):
 
 - **Caddy 2** — public edge, automatic TLS for the two hostnames, compression,
@@ -12,11 +12,11 @@ Reference Docker Compose deployment for **profile 1 ("ForgeLite Box")** from
   network (spec §6.5).
 - **Forgejo 17.0.3 (rootless)** — Git data, users, permissions, OAuth provider,
   Actions. Its HTTP/API port 3000 is never published; only SSH is public.
-- **ForgeLite web + BFF** — one image built from the repository root
+- **OpenGit web + BFF** — one image built from the repository root
   [`Dockerfile`](../Dockerfile); the Fastify BFF serves the React SPA from
   `WEB_DIST` and uses Forgejo's private reverse-proxy API authentication.
-- **PostgreSQL 17** — Forgejo database plus the ForgeLite BFF database, which
-  stores server-side sessions and BFF state when `FORGELITE_DATABASE_URL` is
+- **PostgreSQL 17** — Forgejo database plus the OpenGit BFF database, which
+  stores server-side sessions and BFF state when `OPENGIT_DATABASE_URL` is
   configured (the default in this stack).
 - **Forgejo Runner** (optional, `runner` profile) — executes Actions jobs.
 
@@ -36,7 +36,7 @@ Start by reading the security model below, then follow the quick start.
 - The public SSH port (`PUBLIC_SSH_PORT`, default 2222) reachable for Git over
   SSH.
 - ~2 vCPU / 4 GB RAM / 40 GB disk for a small team. Repository and attachment
-  growth is the main disk driver; monitor the `forgelite-forgejo-*` volumes.
+  growth is the main disk driver; monitor the `opengit-forgejo-*` volumes.
 
 > Docker is **not** installed in the environment where this stack was authored.
 > The files are validated statically by
@@ -61,21 +61,21 @@ $EDITOR .env
 
 # 2. Generate real secrets and paste them into .env. Never commit .env.
 openssl rand -base64 24   # POSTGRES_PASSWORD
-# URL-safe so it can be embedded verbatim in FORGELITE_DATABASE_URL:
-openssl rand -base64 24 | tr '+/' '-_' | tr -d '='   # FORGELITE_DB_PASSWORD
+# URL-safe so it can be embedded verbatim in OPENGIT_DATABASE_URL:
+openssl rand -base64 24 | tr '+/' '-_' | tr -d '='   # OPENGIT_DB_PASSWORD
 openssl rand -base64 48   # FORGEJO_SECRET_KEY, SESSION_SECRET
 # FORGEJO_JWT_SECRET must be unpadded URL-safe base64 of exactly 32 bytes;
 # Forgejo rejects other formats and would generate a conflicting key:
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
 # OIDC_CLIENT_SECRET is NOT generated here: copy it from the Forgejo OAuth
 # application you create in step 2.2.
-# Then build the BFF database URL with the SAME FORGELITE_DB_PASSWORD:
-#   FORGELITE_DATABASE_URL=postgres://forgelite_app:<that-password>@db:5432/forgelite
+# Then build the BFF database URL with the SAME OPENGIT_DB_PASSWORD:
+#   OPENGIT_DATABASE_URL=postgres://opengit_app:<that-password>@db:5432/opengit
 
 # 3. Validate the rendered configuration (no daemon contact needed for config).
 docker compose config -q
 
-# 4. Build the ForgeLite image and start the stack.
+# 4. Build the OpenGit image and start the stack.
 docker compose up -d --build
 
 # 5. Watch the first boot (Forgejo DB migrations can take a minute).
@@ -108,9 +108,9 @@ Forgejo reserves logins such as `admin`/`root`; use `forgeadmin` or another
 non-reserved name. Log in to Forgejo's own UI at `https://GIT_HOST` as that
 admin. This UI is the
 operator escape hatch for identity, runners and OAuth applications; the product
-UI is ForgeLite at `https://APP_HOST`.
+UI is OpenGit at `https://APP_HOST`.
 
-### 2.2 Register the ForgeLite OAuth application
+### 2.2 Register the OpenGit OAuth application
 
 1. In Forgejo: **Site Administration → Applications → Create OAuth2
    Application** (or user settings → Applications → Manage OAuth2
@@ -125,7 +125,7 @@ UI is ForgeLite at `https://APP_HOST`.
    ```bash
    docker compose up -d web
    ```
-5. Sign in at `https://APP_HOST`. ForgeLite redirects to the Forgejo OAuth
+5. Sign in at `https://APP_HOST`. OpenGit redirects to the Forgejo OAuth
    authorize page and creates a server-side session on callback. The OAuth
    access token is discarded; all API calls use the private reverse-proxy
    identity (spec §5.5).
@@ -142,10 +142,10 @@ UI is ForgeLite at `https://APP_HOST`.
 
 | Network | Members | Exposure |
 | --- | --- | --- |
-| `forgelite-edge` | Caddy, forgejo, runner | Caddy publishes 80/443; nothing else publishes a port |
-| `forgelite-proxy` (internal, `172.31.0.0/24`) | Caddy at **172.31.0.2**, web | No internet route; only Caddy can reach the BFF |
-| `forgelite-api` (internal, `172.30.0.0/24`) | Forgejo (alias `forgejo-api`), web at **172.30.0.10** | No internet route. Forgejo accepts `X-WEBAUTH-USER` **only** from `172.30.0.10/32` |
-| `forgelite-data` (internal) | PostgreSQL, Forgejo | No internet route |
+| `opengit-edge` | Caddy, forgejo, runner | Caddy publishes 80/443; nothing else publishes a port |
+| `opengit-proxy` (internal, `172.31.0.0/24`) | Caddy at **172.31.0.2**, web | No internet route; only Caddy can reach the BFF |
+| `opengit-api` (internal, `172.30.0.0/24`) | Forgejo (alias `forgejo-api`), web at **172.30.0.10** | No internet route. Forgejo accepts `X-WEBAUTH-USER` **only** from `172.30.0.10/32` |
+| `opengit-data` (internal) | PostgreSQL, Forgejo | No internet route |
 
 The BFF is the highest-value service: for any signed-in user it can act as that
 user inside Forgejo. It is therefore unprivileged (UID 1000), has
@@ -154,9 +154,9 @@ identity only from the server-side session — never from browser-supplied
 headers. Caddy strips `X-WEBAUTH-USER/EMAIL/FULLNAME` on **both** hostnames as
 defence in depth, and the public Git host answers `404` for `/api/*`.
 
-The BFF is deliberately **not** attached to `forgelite-edge`: Forgejo, the
+The BFF is deliberately **not** attached to `opengit-edge`: Forgejo, the
 runner and any other edge peer cannot reach it, and the BFF has no internet
-egress. Caddy reaches it only over `forgelite-proxy`, where Caddy has the fixed
+egress. Caddy reaches it only over `opengit-proxy`, where Caddy has the fixed
 address `172.31.0.2`; `TRUST_PROXY=172.31.0.2/32` makes Fastify honour
 `X-Forwarded-For` only from that address, so rate-limit/log client IPs cannot be
 forged by other peers. If you change Caddy's proxy address, update `TRUST_PROXY`
@@ -177,11 +177,11 @@ version as `unknown` until a service-account probe is implemented.
 
 | Volume | Contents | Mounted into |
 | --- | --- | --- |
-| `forgelite-forgejo-data` | `app.ini` (SECRET_KEY, DB password), SQLite fallback, LFS, attachments, queues, indexers, SSH host keys | Forgejo only |
-| `forgelite-forgejo-repositories` | bare Git repositories only | Forgejo (rw) only; no BFF mount today |
-| `forgelite-postgres-data` | PostgreSQL data directory | db only |
-| `forgelite-caddy-data` / `-caddy-config` | TLS certificates/account, Caddy config | Caddy only |
-| `forgelite-runner-data` | runner registration + config | runner only |
+| `opengit-forgejo-data` | `app.ini` (SECRET_KEY, DB password), SQLite fallback, LFS, attachments, queues, indexers, SSH host keys | Forgejo only |
+| `opengit-forgejo-repositories` | bare Git repositories only | Forgejo (rw) only; no BFF mount today |
+| `opengit-postgres-data` | PostgreSQL data directory | db only |
+| `opengit-caddy-data` / `-caddy-config` | TLS certificates/account, Caddy config | Caddy only |
+| `opengit-runner-data` | runner registration + config | runner only |
 
 `forgejo-data` is **never** mounted into the BFF. The repository volume is not
 mounted into the BFF either: it is reserved for a future blame/index worker
@@ -204,9 +204,9 @@ mounted into the BFF either: it is reserved for a future blame/index worker
   before `db`/`forgejo`/`web`/`caddy` start. `deploy/docker-entrypoint.sh`
   additionally fails closed on the BFF secrets (including `DATABASE_URL`) while
   a secret still begins with `replace-with-`.
-- `FORGELITE_DATABASE_URL` is the BFF PostgreSQL session-store URL
-  (`postgres://forgelite_app:<FORGELITE_DB_PASSWORD>@db:5432/forgelite`). It must
-  use the **same password** as `FORGELITE_DB_PASSWORD`, because the first-boot
+- `OPENGIT_DATABASE_URL` is the BFF PostgreSQL session-store URL
+  (`postgres://opengit_app:<OPENGIT_DB_PASSWORD>@db:5432/opengit`). It must
+  use the **same password** as `OPENGIT_DB_PASSWORD`, because the first-boot
   init script creates that role with that secret. Generate the password
   URL-safe (no `+`, `/`, `=`) so it can be embedded unchanged, or percent-encode
   it. Delete the URL from `.env` only for a local in-memory fallback.
@@ -222,8 +222,8 @@ mounted into the BFF either: it is reserved for a future blame/index worker
 
 ### Session storage
 
-With `FORGELITE_DATABASE_URL` set (the Compose default), the BFF persists
-server-side sessions in the `forgelite` PostgreSQL database, so they survive
+With `OPENGIT_DATABASE_URL` set (the Compose default), the BFF persists
+server-side sessions in the `opengit` PostgreSQL database, so they survive
 BFF restarts and redeploys and are covered by the PostgreSQL backup. The BFF
 falls back to in-memory sessions only when `DATABASE_URL` is absent (local
 development); in that mode a restart logs every user out. `/api/ready` reports
@@ -233,7 +233,7 @@ reached.
 ### Production build mode
 
 `deploy/compose.yaml` builds the web image with `VITE_LIVE_API=true`, so the
-image ships the **live** ForgeLite app (API/BFF driven), not the demo prototype
+image ships the **live** OpenGit app (API/BFF driven), not the demo prototype
 with mock data. The root Dockerfile sets the same value by default
 (`ARG VITE_LIVE_API=true`); pass
 `docker build --build-arg VITE_LIVE_API=false` only when you intentionally want
@@ -262,7 +262,7 @@ docker compose ps                     # service health
 docker compose logs -f --tail=200 web forgejo caddy
 docker compose restart web            # e.g. after rotating a BFF secret
 docker compose exec web node -e "fetch('http://127.0.0.1:8787/api/health').then(r=>r.text()).then(console.log)"
-docker compose run --rm secrets-preflight   # re-validate all seven secrets (incl. FORGELITE_DATABASE_URL) after editing deploy/.env
+docker compose run --rm secrets-preflight   # re-validate all seven secrets (incl. OPENGIT_DATABASE_URL) after editing deploy/.env
 ```
 
 ### Health endpoints (BFF)
@@ -335,7 +335,7 @@ docker compose --profile runner run --rm runner \
   forgejo-runner register --no-interactive \
   --instance http://forgejo:3000 \
   --token '<RUNNER_REGISTRATION_TOKEN>' \
-  --name forgelite-runner \
+  --name opengit-runner \
   --labels docker
 docker compose --profile runner up -d runner
 docker compose logs -f runner
@@ -377,7 +377,7 @@ secret bind mount is refreshed.
 - **`502` from Caddy on the app host** — the BFF is not healthy. Check
   `docker compose logs web`; the entrypoint refuses placeholder secrets.
 - **Forgejo API calls return `401`/`403`** — verify the BFF address is
-  `172.30.0.10` on `forgelite-api` and
+  `172.30.0.10` on `opengit-api` and
   `FORGEJO__security__REVERSE_PROXY_TRUSTED_PROXIES` is still
   `172.30.0.10/32`, then re-run the trust-boundary tests. A BFF moved to another
   network fails closed by design.
@@ -400,7 +400,7 @@ secret bind mount is refreshed.
 | `deploy/compose.yaml` | Stack definition (services, networks, volumes, secrets) |
 | `deploy/Caddyfile` | Edge routing, TLS, headers, compression, header stripping |
 | `deploy/docker-entrypoint.sh` | Maps Compose secret files to BFF env vars; placeholder guard |
-| `deploy/postgres/init/01-create-forgelite-db.sh` | First-boot creation of the BFF database/role |
+| `deploy/postgres/init/01-create-opengit-db.sh` | First-boot creation of the BFF database/role |
 | `deploy/scripts/preflight-secrets.sh` | Fail-closed validation of all six secrets before services start |
 | `deploy/scripts/validate-deployment.py` | Static checks used by CI (no Docker daemon) |
 | `.env.example` | Every variable with safe placeholders (copy to `deploy/.env`) |

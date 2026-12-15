@@ -131,17 +131,17 @@ export function RepoEmptyState({
               {
                 title: 'Quickstart guide',
                 detail: 'Push your first project in five minutes.',
-                href: 'https://docs.forgelite.dev/quickstart',
+                href: 'https://docs.opengit.dev/quickstart',
               },
               {
                 title: 'Import a repository',
                 detail: 'Bring an existing Git history over without a fork.',
-                href: 'https://docs.forgelite.dev/importing',
+                href: 'https://docs.opengit.dev/importing',
               },
               {
                 title: 'Licensing a repository',
                 detail: 'Make the terms of reuse explicit from day one.',
-                href: 'https://docs.forgelite.dev/licensing',
+                href: 'https://docs.opengit.dev/licensing',
               },
             ].map((doc) => (
               <a

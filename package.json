@@ -1,13 +1,16 @@
 {
-  "name": "forgelite",
+  "name": "opengit",
   "private": true,
-  "version": "0.1.0",
-  "description": "ForgeLite — a self-hosted Git platform with a high-craft, keyboard-first interface.",
+  "version": "0.6.0",
+  "description": "OpenGit \u2014 a self-hosted Git platform with a high-craft, keyboard-first interface.",
   "type": "module",
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev:web": "npm run dev -w @forgelite/web",
-    "dev:api": "npm run dev -w @forgelite/api",
+    "dev:web": "npm run dev -w @opengit/web",
+    "dev:api": "npm run dev -w @opengit/api",
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"

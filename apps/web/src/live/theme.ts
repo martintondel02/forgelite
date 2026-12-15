@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type LiveTheme = 'dark' | 'light';
 
-const THEME_STORAGE_KEY = 'forgelite-theme';
+const THEME_STORAGE_KEY = 'opengit-theme';
 
 function readInitialTheme(): LiveTheme {
   try {

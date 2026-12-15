@@ -50,7 +50,7 @@ export const OIDC_FLOW_TTL_MS = 10 * 60 * 1000
 export const OIDC_SCOPE = 'openid profile email'
 
 const SYMMETRIC_ALGORITHMS = ['HS256', 'HS384', 'HS512'] as const
-const USER_AGENT = 'ForgeLite-BFF'
+const USER_AGENT = 'OpenGit-BFF'
 const MAX_TOKEN_RESPONSE_CHARS = 64 * 1024
 const LOGIN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
 

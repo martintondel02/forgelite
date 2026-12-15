@@ -12,7 +12,7 @@ import {
   Trash2,
   Webhook,
 } from 'lucide-react';
-import type { RepositoryWebhook } from '@forgelite/shared';
+import type { RepositoryWebhook } from '@opengit/shared';
 import {
   Badge,
   Button,
@@ -278,7 +278,7 @@ function WebhooksSection({
         <div>
           <h1 className="ops-settings-head__title">Webhooks</h1>
           <p className="ops-settings-head__desc">
-            ForgeLite POSTs a signed payload to your endpoint for each selected event. Respond
+            OpenGit POSTs a signed payload to your endpoint for each selected event. Respond
             with a 2xx within the timeout to acknowledge a delivery.
           </p>
         </div>
@@ -429,7 +429,7 @@ function WebhooksSection({
           <strong>Verify every delivery</strong>
           <span>
             When a secret is configured, receivers should verify the HMAC signature header
-            before trusting a payload. Secrets are write-only: ForgeLite can report that one is
+            before trusting a payload. Secrets are write-only: OpenGit can report that one is
             set, never what it is.
           </span>
         </div>

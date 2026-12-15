@@ -187,7 +187,7 @@ export function CommandPalette() {
       {
         id: 'action-shortcuts',
         title: 'Show keyboard shortcuts',
-        subtitle: 'Move through ForgeLite without the mouse',
+        subtitle: 'Move through OpenGit without the mouse',
         icon: Keyboard,
         tone: 'muted',
         shortcut: ['?'],
@@ -661,7 +661,7 @@ export function CommandPalette() {
           <span className="spacer" />
           <span className="palette-footer__brand">
             <Command />
-            ForgeLite command menu
+            OpenGit command menu
           </span>
           {selectedItem ? (
             <span className="palette-footer__selected">

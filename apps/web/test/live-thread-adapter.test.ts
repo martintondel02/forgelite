@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { PullReviewThread } from '@forgelite/shared';
+import type { PullReviewThread } from '@opengit/shared';
 import {
   draftThreadsToReviewComments,
   mapPullThread,

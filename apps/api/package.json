@@ -1,9 +1,9 @@
 {
-  "name": "@forgelite/api",
+  "name": "@opengit/api",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.6.0",
   "type": "module",
-  "description": "ForgeLite BFF — Fastify 5 API gateway with OIDC id_token sessions and a Forgejo reverse-proxy client",
+  "description": "OpenGit BFF \u2014 Fastify 5 API gateway with OIDC id_token sessions and a Forgejo reverse-proxy client",
   "exports": {
     ".": "./dist/server.js"
   },
@@ -17,7 +17,7 @@
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
     "@fastify/static": "^11.0.0",
-    "@forgelite/shared": "*",
+    "@opengit/shared": "*",
     "fastify": "^5.12.9",
     "jose": "^6.3.1",
     "pg": "^8.23.1",

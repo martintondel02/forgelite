@@ -1,5 +1,5 @@
 import type { FastifyBaseLogger } from 'fastify'
-import type { InstanceInfo } from '@forgelite/shared'
+import type { InstanceInfo } from '@opengit/shared'
 import type { Config } from './config.js'
 import { OidcService, type OidcSettings } from './auth/oidc.js'
 import {
@@ -47,7 +47,7 @@ const VERSION_CACHE_DEGRADED_MS = 15_000
 const VERSION_CACHE_UNAVAILABLE_MS = 10_000
 
 /**
- * Process-wide ForgeLite services: session manager, OIDC client and Forgejo
+ * Process-wide OpenGit services: session manager, OIDC client and Forgejo
  * adapters. Identity is always supplied per request from the verified session.
  */
 export class Services {
@@ -128,7 +128,7 @@ export class Services {
       identity: identity ?? null,
       timeoutMs: this.config.forgejoTimeoutMs,
       fetchImpl: this.forgejoFetch,
-      userAgent: `ForgeLite-BFF/${APP_VERSION}`,
+      userAgent: `OpenGit-BFF/${APP_VERSION}`,
     })
   }
 

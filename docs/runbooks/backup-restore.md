@@ -1,8 +1,8 @@
 # Runbook: backup and restore
 
-Backup and restore procedure for the ForgeLite "ForgeLite Box" Compose stack
+Backup and restore procedure for the OpenGit "OpenGit Box" Compose stack
 (`deploy/compose.yaml`). It follows Forgejo's official backup guidance and adds
-the ForgeLite BFF and deployment secrets (spec §6.4).
+the OpenGit BFF and deployment secrets (spec §6.4).
 
 > A backup is not complete until a restore drill has passed. Run a full restore
 > before GA and quarterly thereafter (spec §6.9).
@@ -30,12 +30,12 @@ day with repository archives from another.
 | Asset | Location | Why |
 | --- | --- | --- |
 | Forgejo database | PostgreSQL database `POSTGRES_DB` (service `db`) | Users, repos, issues, PRs, reviews, permissions, OAuth apps, Actions metadata |
-| Forgejo repository data | volume `forgelite-forgejo-repositories` (`/repositories`) | Bare Git repositories (all code, branches, tags) |
-| Forgejo config and local storage | volume `forgelite-forgejo-data` (`/var/lib/gitea`) | `custom/conf/app.ini` (**SECRET_KEY**, DB password, `INTERNAL_TOKEN`), LFS, attachments, avatars, queues, indexers, SSH host keys |
-| ForgeLite BFF database | PostgreSQL database `FORGELITE_DB_NAME`, created by the first-boot init script; active when `FORGELITE_DATABASE_URL` is set | Server-side sessions and BFF state (`SESSION_SECRET` is required to validate existing session cookies) |
+| Forgejo repository data | volume `opengit-forgejo-repositories` (`/repositories`) | Bare Git repositories (all code, branches, tags) |
+| Forgejo config and local storage | volume `opengit-forgejo-data` (`/var/lib/gitea`) | `custom/conf/app.ini` (**SECRET_KEY**, DB password, `INTERNAL_TOKEN`), LFS, attachments, avatars, queues, indexers, SSH host keys |
+| OpenGit BFF database | PostgreSQL database `OPENGIT_DB_NAME`, created by the first-boot init script; active when `OPENGIT_DATABASE_URL` is set | Server-side sessions and BFF state (`SESSION_SECRET` is required to validate existing session cookies) |
 | Deployment secrets and config | `deploy/.env`, `deploy/Caddyfile`, `deploy/compose.yaml` | Without `.env` and Forgejo's `SECRET_KEY`, encrypted data cannot be recovered |
-| TLS material (optional) | volumes `forgelite-caddy-data`, `forgelite-caddy-config` | Certificates can be re-issued, but backing them up avoids ACME rate limits |
-| Runner state (optional) | volume `forgelite-runner-data` | Runner registration/config; re-register if lost |
+| TLS material (optional) | volumes `opengit-caddy-data`, `opengit-caddy-config` | Certificates can be re-issued, but backing them up avoids ACME rate limits |
+| Runner state (optional) | volume `opengit-runner-data` | Runner registration/config; re-register if lost |
 
 If you later enable S3/MinIO for LFS, attachments or Actions artifacts, back up
 that object storage separately — the volume archives then no longer cover it.
@@ -50,7 +50,7 @@ Forgejo writes: Caddy and PostgreSQL stay up.
 ```bash
 cd deploy
 
-# Load POSTGRES_USER, POSTGRES_DB, FORGELITE_DB_NAME from deploy/.env.
+# Load POSTGRES_USER, POSTGRES_DB, OPENGIT_DB_NAME from deploy/.env.
 set -a; . ./.env; set +a
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -66,25 +66,25 @@ docker compose stop web forgejo
 # 2. PostgreSQL dumps (custom format, restore with pg_restore).
 docker compose exec -T db pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
   --format=custom | gzip > "$BACKUP_DIR/forgejo-db.dump.gz"
-docker compose exec -T db pg_dump -U "$POSTGRES_USER" -d "$FORGELITE_DB_NAME" \
-  --format=custom | gzip > "$BACKUP_DIR/forgelite-db.dump.gz"
+docker compose exec -T db pg_dump -U "$POSTGRES_USER" -d "$OPENGIT_DB_NAME" \
+  --format=custom | gzip > "$BACKUP_DIR/opengit-db.dump.gz"
 
 # 3. Volume archives. The postgres image is reused so no extra image is pulled;
 #    it contains tar and gzip. The volume is mounted read-only.
 docker run --rm --user 0:0 \
-  -v forgelite-forgejo-repositories:/source:ro \
+  -v opengit-forgejo-repositories:/source:ro \
   -v "$BACKUP_DIR":/backup \
   postgres:17-alpine \
   tar -czf /backup/forgejo-repositories.tgz -C /source .
 
 docker run --rm --user 0:0 \
-  -v forgelite-forgejo-data:/source:ro \
+  -v opengit-forgejo-data:/source:ro \
   -v "$BACKUP_DIR":/backup \
   postgres:17-alpine \
   tar -czf /backup/forgejo-data.tgz -C /source .
 
 docker run --rm --user 0:0 \
-  -v forgelite-caddy-data:/source:ro \
+  -v opengit-caddy-data:/source:ro \
   -v "$BACKUP_DIR":/backup \
   postgres:17-alpine \
   tar -czf /backup/caddy-data.tgz -C /source .
@@ -106,10 +106,10 @@ provider or bucket), for example:
 
 ```bash
 # age example (install age and keep the private key off this host):
-tar -czf - -C "backups/$STAMP" . | age -r "$AGE_RECIPIENT" > "/offsite/forgelite-$STAMP.tar.gz.age"
+tar -czf - -C "backups/$STAMP" . | age -r "$AGE_RECIPIENT" > "/offsite/opengit-$STAMP.tar.gz.age"
 
 # gpg alternative:
-tar -czf - -C "backups/$STAMP" . | gpg --symmetric --cipher-algo AES256 > "/offsite/forgelite-$STAMP.tar.gz.gpg"
+tar -czf - -C "backups/$STAMP" . | gpg --symmetric --cipher-algo AES256 > "/offsite/opengit-$STAMP.tar.gz.gpg"
 ```
 
 Retention suggestion: 7 daily, 4 weekly, 12 monthly; adjust to your policy.
@@ -118,7 +118,7 @@ Store at least one copy away from the host that runs the stack.
 > For a maintenance window you may instead stop the whole stack
 > (`docker compose stop`) before step 2; the dump/archive commands above also
 > work for stopped application containers because `db` keeps running. Never
-> back up PostgreSQL by copying `forgelite-postgres-data` while PostgreSQL is
+> back up PostgreSQL by copying `opengit-postgres-data` while PostgreSQL is
 > running.
 
 ---
@@ -136,7 +136,7 @@ set -a; . ./.env; set +a
 STAMP=YYYYMMDDTHHMMSSZ
 RESTORE="$PWD/restore/$STAMP"
 mkdir -p "$RESTORE"
-tar -xzf "/path/to/forgelite-$STAMP.tar.gz" -C "$RESTORE"   # after decrypting
+tar -xzf "/path/to/opengit-$STAMP.tar.gz" -C "$RESTORE"   # after decrypting
 
 # 1. Create the PostgreSQL volume and databases on the fresh host.
 docker compose up -d db
@@ -147,33 +147,33 @@ docker compose ps db          # wait for "healthy"
 gunzip -c "$RESTORE/forgejo-db.dump.gz" | \
   docker compose exec -T db pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
     --clean --if-exists --no-owner
-gunzip -c "$RESTORE/forgelite-db.dump.gz" | \
-  docker compose exec -T db pg_restore -U "$POSTGRES_USER" -d "$FORGELITE_DB_NAME" \
+gunzip -c "$RESTORE/opengit-db.dump.gz" | \
+  docker compose exec -T db pg_restore -U "$POSTGRES_USER" -d "$OPENGIT_DB_NAME" \
     --clean --if-exists --no-owner
 
 # 3. Recreate the Forgejo volumes and restore them. The stack must be down so
 #    no container is using the volumes; rootless Forgejo and the BFF run as
 #    UID/GID 1000, so the extracted tree must be owned by 1000:1000.
 docker compose stop web forgejo caddy 2>/dev/null || true
-docker volume create forgelite-forgejo-repositories >/dev/null
-docker volume create forgelite-forgejo-data >/dev/null
+docker volume create opengit-forgejo-repositories >/dev/null
+docker volume create opengit-forgejo-data >/dev/null
 
 docker run --rm --user 0:0 \
-  -v forgelite-forgejo-repositories:/target \
+  -v opengit-forgejo-repositories:/target \
   -v "$RESTORE":/backup:ro \
   postgres:17-alpine \
   sh -c 'tar -xzf /backup/forgejo-repositories.tgz -C /target && chown -R 1000:1000 /target'
 
 docker run --rm --user 0:0 \
-  -v forgelite-forgejo-data:/target \
+  -v opengit-forgejo-data:/target \
   -v "$RESTORE":/backup:ro \
   postgres:17-alpine \
   sh -c 'tar -xzf /backup/forgejo-data.tgz -C /target && chown -R 1000:1000 /target'
 
 # 4. Optional: restore Caddy data so existing certificates/account are reused.
-docker volume create forgelite-caddy-data >/dev/null
+docker volume create opengit-caddy-data >/dev/null
 docker run --rm --user 0:0 \
-  -v forgelite-caddy-data:/target \
+  -v opengit-caddy-data:/target \
   -v "$RESTORE":/backup:ro \
   postgres:17-alpine \
   sh -c 'tar -xzf /backup/caddy-data.tgz -C /target'
@@ -200,7 +200,7 @@ checkout (`cp "$RESTORE/.env" .env`, then recreate the affected services).
 6. Re-run the trust-boundary checks from [`deploy/README.md`](../../deploy/README.md#verify-the-trust-boundary).
 7. With the PostgreSQL session store configured, restart `web` and confirm an
    already signed-in browser session survives (and `/api/ready` returns 200).
-   If it returns 503, the BFF cannot reach the `forgelite` database.
+   If it returns 503, the BFF cannot reach the `opengit` database.
 8. Forgejo admin maintenance after a restore:
    - run the "Update the `.ssh/authorized_keys` file with Forgejo SSH keys" cron;
    - run the "Update the `.ssh/authorized_principals` file with Forgejo SSH principals" cron;
@@ -211,8 +211,8 @@ checkout (`cp "$RESTORE/.env" .env`, then recreate the affected services).
 
 ## 5. Notes and failure modes
 
-- **Sessions:** with `FORGELITE_DATABASE_URL` configured (the Compose default)
-  sessions are stored in the `forgelite` PostgreSQL database and are included in
+- **Sessions:** with `OPENGIT_DATABASE_URL` configured (the Compose default)
+  sessions are stored in the `opengit` PostgreSQL database and are included in
   the database dump. Restore the BFF database and keep the same
   `SESSION_SECRET` in `deploy/.env`, or the restored session cookies cannot be
   validated. Without `DATABASE_URL` the BFF uses the in-memory dev fallback and
@@ -221,12 +221,12 @@ checkout (`cp "$RESTORE/.env" .env`, then recreate the affected services).
   volume (or vice versa) produces missing or stale repositories. Always restore
   the database and both Forgejo volumes from the same timestamp.
 - **Missing `SECRET_KEY`:** restoring the database without
-  `forgelite-forgejo-data` (which contains `app.ini`) breaks encrypted values:
+  `opengit-forgejo-data` (which contains `app.ini`) breaks encrypted values:
   webhook credentials, Actions secrets, mirror credentials and 2FA. The archive
   set above includes it.
 - **TLS:** re-issuing certificates is fine but counts against ACME rate limits;
   restoring `caddy-data` avoids unnecessary re-issuance.
-- **Permissions:** files inside `forgelite-forgejo-*` volumes must be owned by
+- **Permissions:** files inside `opengit-forgejo-*` volumes must be owned by
   UID/GID 1000. A restore performed as another user (or copied with the wrong
   ownership) makes Forgejo/BFF fail to read repositories.
 - **Object storage:** if LFS/packages/artifacts are moved to S3/MinIO later,

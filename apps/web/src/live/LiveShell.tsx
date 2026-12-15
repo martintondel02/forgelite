@@ -122,10 +122,10 @@ export function LiveShell({
           : route.view === 'repo-settings' && route.owner && route.repo
             ? `${route.owner}/${route.repo} · Settings`
           : route.view === 'user-settings'
-            ? 'ForgeLite · Account settings'
+            ? 'OpenGit · Account settings'
           : route.view === 'admin'
-            ? 'ForgeLite · Instance administration'
-            : 'ForgeLite · Live';
+            ? 'OpenGit · Instance administration'
+            : 'OpenGit · Live';
   useEffect(() => {
     document.title = title;
   }, [title]);
@@ -335,7 +335,7 @@ function LiveUnavailable() {
               The live build currently connects sign-in, the dashboard, pull requests,
               issues, Actions, code, user profiles, account settings, repository webhooks and
               the admin overview. This route will work once that surface is wired to the
-              ForgeLite API — until then it is only available in the default demo build.
+              OpenGit API — until then it is only available in the default demo build.
             </span>
           }
           actions={

@@ -1,7 +1,7 @@
-import type { RepoSummary } from '@forgelite/shared'
+import type { RepoSummary } from '@opengit/shared'
 
 /**
- * ForgeLite BFF DTOs that are not yet part of `@forgelite/shared`.
+ * OpenGit BFF DTOs that are not yet part of `@opengit/shared`.
  *
  * Integration note for the Lead: the shared contract only covers session,
  * user, instance, repo summary, tree, file, dashboard and health. The BFF needs

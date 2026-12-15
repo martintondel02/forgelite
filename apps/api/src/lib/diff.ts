@@ -3,7 +3,7 @@ import type {
   PullDiffHunk,
   PullDiffLine,
   PullDiffLineType,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import { detectLanguage } from './language.js'
 
 /**

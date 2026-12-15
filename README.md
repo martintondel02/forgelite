@@ -1,18 +1,18 @@
-# ForgeLite
+# OpenGit
 
 **A self-hosted Git platform with a high-craft, keyboard-first interface.**
 
-ForgeLite pairs a purpose-built React experience with **Forgejo as the unmodified forge engine**. Forgejo owns Git, permissions, pull requests, issues, Actions and webhooks. ForgeLite owns the product surface: the shell, command palette, code explorer, review experience, dashboards, settings and the typed integration layer that makes them real.
+OpenGit pairs a purpose-built React experience with **Forgejo as the unmodified forge engine**. Forgejo owns Git, permissions, pull requests, issues, Actions and webhooks. OpenGit owns the product surface: the shell, command palette, code explorer, review experience, dashboards, settings and the typed integration layer that makes them real.
 
 > **Status: production foundation under active construction.**
 > The original frontend prototype is preserved at [docs/prototype.md](docs/prototype.md).
-> The production architecture and decision record is [docs/FORGELITE_PRODUCTION_SPEC.md](docs/FORGELITE_PRODUCTION_SPEC.md).
+> The production architecture and decision record is [docs/OPENGIT_PRODUCTION_SPEC.md](docs/OPENGIT_PRODUCTION_SPEC.md).
 
-**Repository:** [github.com/martintondel02/forgelite](https://github.com/martintondel02/forgelite)
+**Repository:** [github.com/martintondel02/opengit](https://github.com/martintondel02/opengit)
 
-[![CI](https://github.com/martintondel02/forgelite/actions/workflows/ci.yml/badge.svg)](https://github.com/martintondel02/forgelite/actions/workflows/ci.yml)
+[![CI](https://github.com/martintondel02/opengit/actions/workflows/ci.yml/badge.svg)](https://github.com/martintondel02/opengit/actions/workflows/ci.yml)
 
-![ForgeLite prototype dashboard](docs/screenshots/dashboard-dark.png)
+![OpenGit prototype dashboard](docs/screenshots/dashboard-dark.png)
 
 ## Architecture
 
@@ -20,7 +20,7 @@ ForgeLite pairs a purpose-built React experience with **Forgejo as the unmodifie
 Browser
   │  HTTPS, server-side session cookie
   ▼
-Caddy ── app.example.com ──► ForgeLite web + BFF (Node)
+Caddy ── app.example.com ──► OpenGit web + BFF (Node)
   │                              │  private API network
   │                              ▼
   │                           Forgejo (unmodified)
@@ -35,10 +35,10 @@ Caddy ── app.example.com ──► ForgeLite web + BFF (Node)
 - **Forgejo is not forked.** It is pinned, upgraded independently, and never serves the primary UI.
 - The BFF authenticates users with Forgejo OIDC, uses only the verified `id_token` for identity, and calls Forgejo through a private trusted-proxy identity header.
 - No OAuth access token is used for API calls, stored in the browser, or written to logs.
-- Browser sessions are opaque, server-side, `HttpOnly` cookies. OAuth access and refresh tokens are never used or stored. PAT management is a planned BFF surface; it is not wired in this foundation yet.
+- Browser sessions are opaque, server-side, `HttpOnly` cookies. OAuth access and refresh tokens are never used or stored. Personal access tokens are managed by the BFF with explicit least-privilege scopes; raw token values are shown once and never stored.
 - Deployment is a small, auditable Compose stack with a separate repository volume, private API network and rootless Forgejo image.
 
-Read the full rationale, API gap analysis, threat model and phased plan in the **[production specification](docs/FORGELITE_PRODUCTION_SPEC.md)**.
+Read the full rationale, API gap analysis, threat model and phased plan in the **[production specification](docs/OPENGIT_PRODUCTION_SPEC.md)**. The ForgeLite → OpenGit rename and migration notes are in **[docs/REBRAND.md](docs/REBRAND.md)**.
 
 ## Repository layout
 
@@ -97,7 +97,7 @@ The checkbox list is intentionally honest: the foundation is being built before 
 
 ## Documentation
 
-- [Production architecture & product specification](docs/FORGELITE_PRODUCTION_SPEC.md)
+- [Production architecture & product specification](docs/OPENGIT_PRODUCTION_SPEC.md)
 - [Prototype archive and interaction reference](docs/prototype.md)
 - [Local development runbook](docs/runbooks/local-dev.md)
 - [Backup and restore runbook](docs/runbooks/backup-restore.md)
@@ -106,7 +106,7 @@ The checkbox list is intentionally honest: the foundation is being built before 
 
 ## Design
 
-ForgeLite uses a single forge-orange accent against warm graphite in dark mode and warm paper in light mode. Semantic colour is reserved for state, diffs and syntax. Motion is short, purposeful and respects `prefers-reduced-motion`.
+OpenGit uses a single forge-orange accent against warm graphite in dark mode and warm paper in light mode. Semantic colour is reserved for state, diffs and syntax. Motion is short, purposeful and respects `prefers-reduced-motion`.
 
 The prototype screenshots remain the visual contract for the production build:
 
@@ -118,6 +118,6 @@ The prototype screenshots remain the visual contract for the production build:
 
 ## Security and licensing
 
-- Forgejo v9.0+ is GPLv3+. ForgeLite keeps Forgejo as an unmodified upstream dependency; distribution and branding need legal review before shipping.
+- Forgejo v9.0+ is GPLv3+. OpenGit keeps Forgejo as an unmodified upstream dependency; distribution and branding need legal review before shipping.
 - The production stack is designed around a private Forgejo API, no browser-held OAuth tokens, header-spoofing prevention and rootless runners. This is not a substitute for an independent security review.
-- See the [security and operations section](docs/FORGELITE_PRODUCTION_SPEC.md#6-hosting-operations-and-security) of the spec.
+- See the [security and operations section](docs/OPENGIT_PRODUCTION_SPEC.md#6-hosting-operations-and-security) of the spec.

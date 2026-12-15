@@ -1,9 +1,9 @@
 # Implementation status
 
 **Last updated:** 2026-12-15  
-**Phase:** production foundation (Phase 5 — settings, PATs, webhooks, admin)
+**Phase:** production foundation (v0.6.0 — OpenGit rebrand, settings, PATs, webhooks, admin)
 **Target:** Forgejo 17.0.x during development, v18 stable / v19 LTS for GA  
-**Full plan:** [Production specification](FORGELITE_PRODUCTION_SPEC.md)
+**Full plan:** [Production specification](OPENGIT_PRODUCTION_SPEC.md)
 
 ## Current milestone
 

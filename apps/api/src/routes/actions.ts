@@ -3,7 +3,7 @@ import type {
   WorkflowLogResponse,
   WorkflowRunDetail,
   WorkflowRunListResponse,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
 import { ApiError } from '../errors.js'

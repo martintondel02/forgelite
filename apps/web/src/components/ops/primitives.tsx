@@ -23,11 +23,11 @@ import { CopyButton } from '../ui';
 
 function applyStoredPreferences() {
   try {
-    const reduceMotion = window.localStorage.getItem('forgelite.reduceMotion');
+    const reduceMotion = window.localStorage.getItem('opengit.reduceMotion');
     if (reduceMotion !== null) {
       document.documentElement.dataset.reduceMotion = JSON.parse(reduceMotion) === true ? 'true' : 'false';
     }
-    const density = window.localStorage.getItem('forgelite.density');
+    const density = window.localStorage.getItem('opengit.density');
     if (density !== null) {
       const parsed = JSON.parse(density);
       document.documentElement.dataset.density = parsed === 'compact' ? 'compact' : 'comfortable';

@@ -4,7 +4,7 @@ import type {
   PersonalAccessToken,
   UpdateUserSettingsRequest,
   UserSettings,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 
 /**
  * Pure mapping and validation for the live account settings slice.

@@ -38,8 +38,8 @@ export function safeMarkdownHref(value: unknown): string | null {
     if (/[\u0000-\u001f\u007f\\]/.test(decoded)) return null;
     let normalized: string;
     try {
-      const parsed = new URL(decoded, 'https://forgelite.invalid');
-      if (parsed.origin !== 'https://forgelite.invalid') return null;
+      const parsed = new URL(decoded, 'https://opengit.invalid');
+      if (parsed.origin !== 'https://opengit.invalid') return null;
       normalized = parsed.pathname;
     } catch {
       return null;

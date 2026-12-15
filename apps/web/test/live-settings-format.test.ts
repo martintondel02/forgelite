@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { UserSettings } from '@forgelite/shared';
+import type { UserSettings } from '@opengit/shared';
 import {
   PROFILE_LIMITS,
   TOKEN_SCOPE_GROUPS,

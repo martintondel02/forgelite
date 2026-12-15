@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import type { RepositoryWebhook } from '@forgelite/shared'
+import type { RepositoryWebhook } from '@opengit/shared'
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
 import { ApiError } from '../errors.js'
@@ -36,7 +36,7 @@ import { readRepoParams, repoApiPath } from '../lib/validation.js'
  *
  * Not exposed: delivery history and test-delivery. Forgejo 17's public API has
  * no reliable delivery-list endpoint and no test-delivery endpoint outside the
- * web UI; the ForgeLite UI copy must not imply they exist.
+ * web UI; the OpenGit UI copy must not imply they exist.
  */
 
 const MAX_HOOKS = 50

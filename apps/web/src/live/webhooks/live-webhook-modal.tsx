@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { KeyRound, Plus, RefreshCw, Save } from 'lucide-react';
-import type { RepositoryWebhook } from '@forgelite/shared';
+import type { RepositoryWebhook } from '@opengit/shared';
 import { Button, CopyButton, Modal, SegmentedControl } from '../../components/ui';
 import { ToggleRow } from '../../components/ops/primitives';
 import { cn, plural } from '../../lib/utils';
@@ -146,7 +146,7 @@ export function WebhookFormModal({
       title={mode === 'create' ? 'Add webhook' : 'Edit webhook'}
       description={
         mode === 'create'
-          ? 'ForgeLite POSTs a signed payload to this endpoint for each selected event. Respond with a 2xx to acknowledge a delivery.'
+          ? 'OpenGit POSTs a signed payload to this endpoint for each selected event. Respond with a 2xx to acknowledge a delivery.'
           : 'Update the endpoint, event subscriptions or active state. Forgejo cannot rotate a signing secret in place — delete and recreate the webhook to change it.'
       }
       footer={
@@ -184,7 +184,7 @@ export function WebhookFormModal({
               setErrors((previous) => ({ ...previous, url: undefined }));
             }}
             onBlur={() => setUrlTouched(true)}
-            placeholder="https://example.com/hooks/forgelite"
+            placeholder="https://example.com/hooks/opengit"
             spellCheck={false}
             aria-invalid={Boolean(urlError)}
           />

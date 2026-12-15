@@ -31,7 +31,7 @@ export function NotFoundView({
           </Button>
           <Button onClick={() => openCommand('global')}>
             <Search />
-            Search ForgeLite
+            Search OpenGit
           </Button>
           <Button variant="ghost" onClick={() => window.history.back()}>
             <ArrowLeft />

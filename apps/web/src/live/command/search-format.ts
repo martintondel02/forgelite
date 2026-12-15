@@ -1,4 +1,4 @@
-import type { SearchResult, SearchResultKind } from '@forgelite/shared';
+import type { SearchResult, SearchResultKind } from '@opengit/shared';
 
 /**
  * Presentation helpers for global search results. Pure and React-free so the

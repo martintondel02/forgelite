@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PersonalAccessToken, UserSettings } from '@forgelite/shared'
+import type { PersonalAccessToken, UserSettings } from '@opengit/shared'
 import {
   buildTestApp,
   createTestSession,

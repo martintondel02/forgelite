@@ -1,4 +1,4 @@
-import type { FileResponse, RepoSummary, TreeEntry } from '@forgelite/shared';
+import type { FileResponse, RepoSummary, TreeEntry } from '@opengit/shared';
 import type { CodeBranchInfo, CodeTagInfo } from './live-code-api.ts';
 
 /**

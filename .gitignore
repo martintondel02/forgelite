@@ -12,4 +12,4 @@ tsconfig.lead.json
 npm-debug.log*
 coverage
 *.log
-.forgelite-data
+.opengit-data

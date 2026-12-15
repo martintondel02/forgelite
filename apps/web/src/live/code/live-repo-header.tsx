@@ -138,7 +138,7 @@ export function LiveRepoHeader({ overview, onNavigateRoot, onNavigateRepo }: Liv
                 </div>
                 <code className="lc-clone__url mono">{repo.sshUrl}</code>
                 <p className="lc-clone__hint">
-                  URLs are provided by this ForgeLite instance. Clone refs are not created from
+                  URLs are provided by this OpenGit instance. Clone refs are not created from
                   this view.
                 </p>
               </div>

@@ -1,16 +1,16 @@
 import type {
-  ForgeLiteUser,
+  OpenGitUser,
   IssueActor,
   IssueComment,
   IssueDetail,
   IssueLabel,
   IssueSummary,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import type { Label, User } from '../../types.ts';
 import { hueFor, initialsFor } from '../names.ts';
 
 /**
- * Adapter between the BFF's issue transport contracts (`@forgelite/shared`)
+ * Adapter between the BFF's issue transport contracts (`@opengit/shared`)
  * and the small view models the live issues screens render.
  *
  * The prototype's issue screens are AppContext-driven and use fixture-shaped
@@ -96,7 +96,7 @@ export function mapFallbackUser(login: string): User {
 }
 
 /** The signed-in BFF user, for the composer identity and avatar. */
-export function mapViewer(user: ForgeLiteUser): User {
+export function mapViewer(user: OpenGitUser): User {
   return {
     login: user.login,
     name: user.name?.trim() || user.login,

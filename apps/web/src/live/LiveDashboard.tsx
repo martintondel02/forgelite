@@ -22,9 +22,9 @@ import type {
   ActivityItem,
   DashboardResponse,
   DashboardStats,
-  ForgeLiteUser,
+  OpenGitUser,
   InstanceInfo,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import {
   Badge,
   Button,
@@ -99,7 +99,7 @@ function dashboardSummary(stats: DashboardStats): string {
   } open ${plural(stats.openIssues, 'issue')} across ${stats.repositories} ${repoLabel} you can access.${runNote}`;
 }
 
-function buildStats(stats: DashboardStats, user: ForgeLiteUser): LiveStat[] {
+function buildStats(stats: DashboardStats, user: OpenGitUser): LiveStat[] {
   return [
     {
       id: 'pulls',
@@ -201,7 +201,7 @@ function LiveActivityRow({ item }: { item: ActivityItem }) {
   );
 }
 
-function SessionCard({ user }: { user: ForgeLiteUser }) {
+function SessionCard({ user }: { user: OpenGitUser }) {
   return (
     <section className="dash-side-card live-side-card">
       <div className="dash-side-card__head">
@@ -302,7 +302,7 @@ function LiveSliceCard() {
         Sign-in, session, header, this dashboard, pull requests (list, conversation, commits,
         checks, files, inline review threads with replies/resolve/edit/delete, review, merge
         and close/reopen), issues, Actions (run list, run detail and job logs), user profiles
-        and the command palette (global search plus repo file search) read from the ForgeLite
+        and the command palette (global search plus repo file search) read from the OpenGit
         API. Repository code, settings and admin screens are still demo-only.
       </p>
       <div className="live-detail-rows">
@@ -441,7 +441,7 @@ export function LiveDashboard({
   user,
   instance,
 }: {
-  user: ForgeLiteUser;
+  user: OpenGitUser;
   instance: InstanceInfo | null;
 }) {
   const load = useCallback((signal: AbortSignal) => fetchDashboard(signal), []);
@@ -530,7 +530,7 @@ export function LiveDashboard({
               Refresh
             </Button>
           </div>
-          <span className="live-head__source">Source: ForgeLite API · Forgejo</span>
+          <span className="live-head__source">Source: OpenGit API · Forgejo</span>
         </div>
       </header>
 

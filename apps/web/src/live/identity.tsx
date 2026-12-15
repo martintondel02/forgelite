@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import type { ForgeLiteUser } from '@forgelite/shared';
+import type { OpenGitUser } from '@opengit/shared';
 import { cn } from '../lib/utils';
 import { hueFor, initialsFor } from './names';
 
@@ -20,7 +20,7 @@ export function LiveAvatar({
   size = 'md',
   className,
 }: {
-  user: ForgeLiteUser;
+  user: OpenGitUser;
   size?: LiveAvatarSize;
   className?: string;
 }) {
@@ -56,13 +56,13 @@ export function LiveAvatar({
   );
 }
 
-/** The ForgeLite mark, matching the demo header exactly. */
-export function ForgeMark({ size = 27 }: { size?: number }) {
+/** The OpenGit mark, matching the demo header exactly. */
+export function OpenGitMark({ size = 27 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true">
       <defs>
         <linearGradient
-          id="live-forge-logo-grad"
+          id="live-opengit-logo-grad"
           x1="4"
           y1="2"
           x2="28"
@@ -74,17 +74,16 @@ export function ForgeMark({ size = 27 }: { size?: number }) {
           <stop offset="1" stopColor="#d9541e" />
         </linearGradient>
       </defs>
-      <rect width="32" height="32" rx="8.5" fill="url(#live-forge-logo-grad)" />
+      <rect width="32" height="32" rx="8.5" fill="url(#live-opengit-logo-grad)" />
+      <circle cx="15.2" cy="16" r="6.1" stroke="#25110a" strokeWidth="2.7" strokeOpacity="0.92" />
       <path
-        d="M9.4 9.25h13.55a.75.75 0 0 1 .72.96l-.3 1.12a1.75 1.75 0 0 1-1.69 1.3h-6.2a.6.6 0 0 0-.58.45l-.48 1.85a.6.6 0 0 0 .58.75h5.44a.75.75 0 0 1 .72.96l-.3 1.1a1.75 1.75 0 0 1-1.69 1.3h-4.7l-1.06 4.04a1.1 1.1 0 0 1-1.06.8H9.3a.75.75 0 0 1-.72-.96L9.4 9.25Z"
-        fill="#25110a"
-        fillOpacity="0.92"
+        d="M19.7 19.6 23 22.7"
+        stroke="#25110a"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+        strokeOpacity="0.92"
       />
-      <path
-        d="M22.9 7.1c.25 1.72 1.1 2.57 2.8 2.8-1.7.24-2.55 1.1-2.8 2.82-.24-1.73-1.1-2.58-2.8-2.82 1.7-.23 2.56-1.08 2.8-2.8Z"
-        fill="#fff3e8"
-        fillOpacity="0.92"
-      />
+      <circle cx="24.4" cy="24.1" r="2.15" fill="#fff3e8" fillOpacity="0.95" />
       <rect
         x="0.6"
         y="0.6"
@@ -107,12 +106,12 @@ export function LiveBrand({
   href?: string;
 }) {
   return (
-    <a href={href} className="brand live-brand" aria-label="ForgeLite dashboard">
+    <a href={href} className="brand live-brand" aria-label="OpenGit dashboard">
       <span className="brand__mark">
-        <ForgeMark />
+        <OpenGitMark />
       </span>
       <span className="brand__word">
-        Forge<span>Lite</span>
+        Open<span>Git</span>
       </span>
       {children}
     </a>

@@ -66,7 +66,7 @@ export function CommitBanner({
               <CopyButton value={commit.sha} label="Copy commit SHA" className="code-commit__copy" />
             </span>
             {commit.verified && (
-              <Badge variant="success" outline title="Commit signature verified by ForgeLite">
+              <Badge variant="success" outline title="Commit signature verified by OpenGit">
                 <ShieldCheck />
                 Verified
               </Badge>

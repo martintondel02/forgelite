@@ -1,4 +1,4 @@
-import type { SearchResponse, SearchResult } from '@forgelite/shared';
+import type { SearchResponse, SearchResult } from '@opengit/shared';
 import { apiRequest } from '../api.ts';
 import { appRelativeHref } from './app-href.ts';
 

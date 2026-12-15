@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { RepositoryWebhook } from '@forgelite/shared';
+import type { RepositoryWebhook } from '@opengit/shared';
 import {
   WEBHOOK_CONTENT_TYPES,
   WEBHOOK_EVENT_CATALOG,
@@ -30,7 +30,7 @@ import {
 
 const WEBHOOK: RepositoryWebhook = {
   id: 12,
-  url: 'https://ci.example.test/hooks/forgelite',
+  url: 'https://ci.example.test/hooks/opengit',
   contentType: 'json',
   events: ['push', 'pull_request'],
   active: true,

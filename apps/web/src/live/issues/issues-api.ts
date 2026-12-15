@@ -9,7 +9,7 @@ import type {
   IssueMilestoneOption,
   IssueState,
   PatchIssueMetadataRequest,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import { apiRequest } from '../api.ts';
 import {
   normalizeLabelOptions,
@@ -17,7 +17,7 @@ import {
 } from './issue-metadata.ts';
 
 /**
- * Typed client for the ForgeLite issue endpoints.
+ * Typed client for the OpenGit issue endpoints.
  *
  * All requests go through the shared `apiRequest`, so the same-origin session
  * cookie, in-memory CSRF token, timeout handling and `ApiError` normalisation

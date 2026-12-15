@@ -795,7 +795,7 @@ export function DashboardView() {
       <footer className="dash-footer">
         <span>
           <span className="status-dot status-dot--warning" />
-          forge.nimbus.dev · ForgeLite v1.8.3
+          forge.nimbus.dev · OpenGit v1.8.3
         </span>
         <span className="dash-footer__sep">·</span>
         <a href="/admin/audit">Audit log</a>

@@ -12,7 +12,7 @@ import {
 export const TEST_SESSION_SECRET = 'test-session-secret-0123456789abcdefghijklmnopqrstuvwxyz'
 export const TEST_CLIENT_SECRET = 'test-client-secret-0123456789'
 export const TEST_ISSUER = 'https://git.example.test'
-export const TEST_CLIENT_ID = 'forgelite-app'
+export const TEST_CLIENT_ID = 'opengit-app'
 export const TEST_REDIRECT_URI = 'https://app.example.test/auth/callback'
 
 export function testEnv(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {

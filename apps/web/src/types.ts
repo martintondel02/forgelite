@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------ *
- * ForgeLite — shared domain types
+ * OpenGit — shared domain types
  * All timestamps are ISO strings. Hash-based data is intentionally mock.
  * ------------------------------------------------------------------ */
 

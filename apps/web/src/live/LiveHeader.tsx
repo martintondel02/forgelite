@@ -1,6 +1,6 @@
 import { LogOut, Moon, Search, Settings, Shield, ShieldCheck, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { ForgeLiteUser, InstanceInfo } from '@forgelite/shared';
+import type { OpenGitUser, InstanceInfo } from '@opengit/shared';
 import { Badge, Button, IconButton } from '../components/ui';
 import { forgejoVersionLabel, LiveAvatar, LiveBrand } from './identity';
 import type { LiveTheme } from './theme';
@@ -21,7 +21,7 @@ export function LiveHeader({
   notificationBell,
   onOpenCommand,
 }: {
-  user: ForgeLiteUser;
+  user: OpenGitUser;
   instance: InstanceInfo | null;
   theme: LiveTheme;
   onToggleTheme: () => void;
@@ -37,7 +37,7 @@ export function LiveHeader({
       <div className="live-header__inner">
         <div className="live-header__left">
           <LiveBrand />
-          <span className="live-mode-chip" title="Connected to the live ForgeLite API">
+          <span className="live-mode-chip" title="Connected to the live OpenGit API">
             <span className="status-dot status-dot--success status-dot--pulse" />
             Live
           </span>

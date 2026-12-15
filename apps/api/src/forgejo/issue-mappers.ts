@@ -7,12 +7,12 @@ import type {
   IssueMilestoneOption,
   IssueState,
   IssueSummary,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import type { ForgejoIssueComment, ForgejoLabel, ForgejoUser } from './types.js'
 import { nonEmptyString } from './mappers.js'
 
 /**
- * Raw Forgejo issue DTOs and their mapping into the `@forgelite/shared` issue
+ * Raw Forgejo issue DTOs and their mapping into the `@opengit/shared` issue
  * contract.
  *
  * Like the pull-request mappers, this is the only place raw Forgejo issue

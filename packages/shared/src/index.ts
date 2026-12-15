@@ -1,4 +1,4 @@
-/** Shared, transport-safe ForgeLite API contracts. */
+/** Shared, transport-safe OpenGit API contracts. */
 
 export type ApiErrorBody = {
   error: {
@@ -9,7 +9,7 @@ export type ApiErrorBody = {
   }
 }
 
-export type ForgeLiteUser = {
+export type OpenGitUser = {
   login: string
   name: string
   email: string | null
@@ -25,7 +25,7 @@ export type InstanceInfo = {
 
 export type SessionResponse = {
   authenticated: boolean
-  user?: ForgeLiteUser
+  user?: OpenGitUser
   csrfToken?: string
   instance?: InstanceInfo
 }
@@ -94,7 +94,7 @@ export type DashboardStats = {
 export type ActivityItem = {
   id: string
   kind: 'commit' | 'pull' | 'issue' | 'run'
-  actor: ForgeLiteUser
+  actor: OpenGitUser
   repo: string
   title: string
   detail: string
@@ -120,8 +120,8 @@ export * from './actions.js'
 export * from './threads.js'
 export * from './issues.js'
 export * from './search.js'
-export type ForgeLiteUserProfile = {
-  user: ForgeLiteUser
+export type OpenGitUserProfile = {
+  user: OpenGitUser
   bio: string | null
   company: string | null
   location: string | null

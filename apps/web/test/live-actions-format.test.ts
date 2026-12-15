@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { WorkflowJob, WorkflowRunSummary, WorkflowStep } from '@forgelite/shared';
+import type { WorkflowJob, WorkflowRunSummary, WorkflowStep } from '@opengit/shared';
 import {
   actionsHref,
   defaultJobId,

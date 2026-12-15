@@ -2,11 +2,11 @@ import type {
   WorkflowLogResponse,
   WorkflowRunDetail,
   WorkflowRunListResponse,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import { apiRequest } from '../api.ts';
 
 /**
- * Typed client for the ForgeLite Actions read endpoints.
+ * Typed client for the OpenGit Actions read endpoints.
  *
  * Everything here is read-only: the live slice renders workflow history and
  * runner logs, it never triggers, re-runs or cancels a workflow. Requests go

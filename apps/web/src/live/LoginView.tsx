@@ -9,11 +9,11 @@ import {
   GitBranch,
   Sun,
 } from 'lucide-react';
-import type { InstanceInfo } from '@forgelite/shared';
+import type { InstanceInfo } from '@opengit/shared';
 import { Badge, Button, IconButton } from '../components/ui';
 import { API_ROUTES } from './api';
 import { isLiveServedPath } from './config';
-import { forgejoVersionLabel, ForgeMark } from './identity';
+import { forgejoVersionLabel, OpenGitMark } from './identity';
 import type { LiveTheme } from './theme';
 
 /**
@@ -77,7 +77,7 @@ export function LoginView({
     clearAuthErrorParam();
   }, []);
 
-  function continueWithForgeLite() {
+  function continueWithOpenGit() {
     if (redirecting) return;
     setRedirecting(true);
     window.location.assign(loginUrl());
@@ -86,12 +86,12 @@ export function LoginView({
   return (
     <div className="live-auth">
       <header className="live-auth__top">
-        <a href="/" className="brand live-brand" aria-label="ForgeLite">
+        <a href="/" className="brand live-brand" aria-label="OpenGit">
           <span className="brand__mark">
-            <ForgeMark />
+            <OpenGitMark />
           </span>
           <span className="brand__word">
-            Forge<span>Lite</span>
+            Open<span>Git</span>
           </span>
         </a>
         <div className="live-auth__top-actions">
@@ -117,7 +117,7 @@ export function LoginView({
             with a calmer surface.
           </h1>
           <p className="live-auth__lede">
-            ForgeLite is the product UI for this instance. Your account, permissions and
+            OpenGit is the product UI for this instance. Your account, permissions and
             repositories stay in Forgejo — sign-in is handed to Forgejo for the first step.
           </p>
           <ul className="live-auth__points">
@@ -172,7 +172,7 @@ export function LoginView({
             <GitMerge />
             Identity handoff
           </span>
-          <h2 id="live-auth-card-title">Sign in to ForgeLite</h2>
+          <h2 id="live-auth-card-title">Sign in to OpenGit</h2>
           <p className="live-auth__card-copy">
             You’ll be redirected to the Forgejo login page for this instance, then returned
             here with a secure session.
@@ -190,9 +190,9 @@ export function LoginView({
             size="md"
             block
             loading={redirecting}
-            onClick={continueWithForgeLite}
+            onClick={continueWithOpenGit}
           >
-            {redirecting ? 'Redirecting to Forgejo…' : 'Continue with ForgeLite'}
+            {redirecting ? 'Redirecting to Forgejo…' : 'Continue with OpenGit'}
             {!redirecting && <ArrowRight />}
           </Button>
 
@@ -215,21 +215,21 @@ export function LoginView({
               <span className="live-auth__step">3</span>
               <span>
                 <strong>Return</strong>
-                <span>with a server-side ForgeLite session</span>
+                <span>with a server-side OpenGit session</span>
               </span>
             </li>
           </ol>
 
           <p className="live-auth__foot">
             <Lock />
-            ForgeLite never sees your password and keeps no tokens in the browser.
+            OpenGit never sees your password and keeps no tokens in the browser.
           </p>
         </section>
       </main>
 
       <footer className="live-auth__footer">
         <span className="status-dot status-dot--success status-dot--pulse" />
-        Connected to the ForgeLite API · live data
+        Connected to the OpenGit API · live data
       </footer>
     </div>
   );

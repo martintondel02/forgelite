@@ -8,7 +8,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { GitPullRequest, RefreshCw, WifiOff } from 'lucide-react';
-import type { ForgeLiteUser } from '@forgelite/shared';
+import type { OpenGitUser } from '@opengit/shared';
 import type {
   FileOverride,
   Issue,
@@ -55,7 +55,7 @@ import {
 import {
   collectUsersFromDetail,
   collectUsersFromSummaries,
-  mapForgeLiteUser,
+  mapOpenGitUser,
   mapPullDetail,
   mapPullSummary,
   mapRepoSummary,
@@ -241,9 +241,9 @@ export function LivePullWorkspace({
   navigate: AppContextValue['navigate'];
   theme: Theme;
   onToggleTheme: () => void;
-  user: ForgeLiteUser;
+  user: OpenGitUser;
 }) {
-  const currentUser = useMemo(() => mapForgeLiteUser(user), [user]);
+  const currentUser = useMemo(() => mapOpenGitUser(user), [user]);
 
   /* ------------------------------- store ------------------------------- */
   const [repos, setRepos] = useState<Repo[]>([]);

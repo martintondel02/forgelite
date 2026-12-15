@@ -88,7 +88,7 @@ describe('loadConfig', () => {
         OIDC_ISSUER: 'https://identity.example.test',
         OIDC_TOKEN_ENDPOINT: 'http://forgejo-api:3000/login/oauth/access_token',
         OIDC_JWKS_URI: 'http://forgejo-api:3000/login/oauth/keys',
-        WEB_DIST: '/srv/forgelite/web',
+        WEB_DIST: '/srv/opengit/web',
         APP_ORIGIN: 'https://app.example.test',
         TRUST_PROXY: 'true',
       }),
@@ -99,7 +99,7 @@ describe('loadConfig', () => {
       'http://forgejo-api:3000/login/oauth/access_token',
     )
     expect(config.oidcJwksUri).toBe('http://forgejo-api:3000/login/oauth/keys')
-    expect(config.webDist).toBe('/srv/forgelite/web')
+    expect(config.webDist).toBe('/srv/opengit/web')
     expect(config.trustProxy).toBe(true)
   })
 

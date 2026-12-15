@@ -1,4 +1,4 @@
-import type { SearchResult } from '@forgelite/shared'
+import type { SearchResult } from '@opengit/shared'
 import type { ForgejoIssueSearchItem, ForgejoRepository, ForgejoUser } from './types.js'
 import { nonEmptyString } from './mappers.js'
 import { splitRepoFullName, toAppRelativePath } from '../lib/url.js'

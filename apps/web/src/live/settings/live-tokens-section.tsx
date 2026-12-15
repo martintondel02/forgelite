@@ -9,7 +9,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { CreatePersonalAccessTokenResponse, PersonalAccessToken } from '@forgelite/shared';
+import type { CreatePersonalAccessTokenResponse, PersonalAccessToken } from '@opengit/shared';
 import {
   Badge,
   Button,
@@ -324,7 +324,7 @@ export function LiveTokensSection({ pushToast }: { pushToast: LivePushToast }) {
         </div>
         <div className="spacer" />
         <span className="ops-muted">
-          <ShieldCheck /> Token values are shown once — ForgeLite cannot reveal them again.
+          <ShieldCheck /> Token values are shown once — OpenGit cannot reveal them again.
         </span>
       </div>
 
@@ -340,7 +340,7 @@ export function LiveTokensSection({ pushToast }: { pushToast: LivePushToast }) {
           <EmptyState
             icon={KeyRound}
             title="No personal access tokens"
-            body="Create a token to authenticate the ForgeLite API, Git over HTTPS or a CI script. The value is displayed once, immediately after creation."
+            body="Create a token to authenticate the OpenGit API, Git over HTTPS or a CI script. The value is displayed once, immediately after creation."
             actions={
               <Button variant="primary" onClick={openCreate}>
                 <Plus /> Create token
@@ -435,7 +435,7 @@ export function LiveTokensSection({ pushToast }: { pushToast: LivePushToast }) {
         description={
           createStep === 'form'
             ? 'Name the token so future-you knows where it is used. Scope selection is optional; leaving it empty asks Forgejo for its default scope set.'
-            : 'This is the only time ForgeLite will display the token value. Store it in a password manager or your CI secret store.'
+            : 'This is the only time OpenGit will display the token value. Store it in a password manager or your CI secret store.'
         }
         footer={
           createStep === 'form' ? (
@@ -513,7 +513,7 @@ export function LiveTokensSection({ pushToast }: { pushToast: LivePushToast }) {
               <div>
                 <strong>Copy this token now — it will not be shown again.</strong>
                 <span>
-                  ForgeLite does not keep the plaintext value. If you lose it, revoke this token
+                  OpenGit does not keep the plaintext value. If you lose it, revoke this token
                   and create a new one.
                 </span>
               </div>

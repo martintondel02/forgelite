@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { SessionResponse } from '@forgelite/shared'
+import type { SessionResponse } from '@opengit/shared'
 import type { Services } from '../context.js'
 import { sessionUser } from '../auth/sessions.js'
 import { getSession } from '../plugins/session.js'

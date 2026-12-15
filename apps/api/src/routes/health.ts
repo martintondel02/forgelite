@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { HealthResponse } from '@forgelite/shared'
+import type { HealthResponse } from '@opengit/shared'
 import type { Services } from '../context.js'
 import { getSession } from '../plugins/session.js'
 import type { ReadyResponse, UpstreamStatusResponse } from '../types.js'

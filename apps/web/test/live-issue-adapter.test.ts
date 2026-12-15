@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {
-  ForgeLiteUser,
+  OpenGitUser,
   IssueActor,
   IssueComment,
   IssueDetail,
   IssueSummary,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import {
   closedEventLabel,
   collectIssueUsersFromDetail,
@@ -102,7 +102,7 @@ test('mapIssueActor keeps the real avatar and falls back to the login for the na
 });
 
 test('mapViewer maps the signed-in BFF user', () => {
-  const sessionUser: ForgeLiteUser = {
+  const sessionUser: OpenGitUser = {
     login: 'martin-tondel',
     name: 'Martin Tondel',
     email: 'martin@example.com',

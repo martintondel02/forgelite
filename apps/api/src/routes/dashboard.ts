@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import type { ActivityItem, DashboardResponse, DashboardStats } from '@forgelite/shared'
+import type { ActivityItem, DashboardResponse, DashboardStats } from '@opengit/shared'
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
 import { TimedCache } from '../lib/cache.js'

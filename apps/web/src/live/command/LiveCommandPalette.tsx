@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { SearchResultKind } from '@forgelite/shared';
+import type { SearchResultKind } from '@opengit/shared';
 import { Button, Kbd, Skeleton, Spinner } from '../../components/ui';
 import { cn } from '../../lib/utils';
 import { errorMessage } from '../api';
@@ -258,7 +258,7 @@ export function LiveCommandPalette({
         },
         {
           id: 'sign-out',
-          title: 'Sign out of ForgeLite',
+          title: 'Sign out of OpenGit',
           subtitle: 'End the server-side session and return to sign-in',
           icon: LogOut,
           tone: 'danger',
@@ -541,7 +541,7 @@ export function LiveCommandPalette({
                 ? `Search ${repo.owner}/${repo.name} files, repositories, people…`
                 : 'Search repositories, pull requests, issues and people…'
             }
-            aria-label="Search ForgeLite"
+            aria-label="Search OpenGit"
             role="combobox"
             aria-expanded="true"
             aria-controls="live-command-results"
@@ -634,7 +634,7 @@ export function LiveCommandPalette({
           )}
           <span className="palette-footer__brand">
             <Command />
-            ForgeLite search
+            OpenGit search
           </span>
           {selectedItem && (
             <span className="palette-footer__selected">

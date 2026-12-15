@@ -56,10 +56,10 @@ describe('session ids and cookies', () => {
   })
 
   it('uses __Host- cookie names only with Secure cookies', () => {
-    expect(sessionCookieName(true)).toBe('__Host-forgelite_session')
-    expect(sessionCookieName(false)).toBe('forgelite_session')
-    expect(oidcFlowCookieName(true)).toBe('__Host-forgelite_oidc')
-    expect(oidcFlowCookieName(false)).toBe('forgelite_oidc')
+    expect(sessionCookieName(true)).toBe('__Host-opengit_session')
+    expect(sessionCookieName(false)).toBe('opengit_session')
+    expect(oidcFlowCookieName(true)).toBe('__Host-opengit_oidc')
+    expect(oidcFlowCookieName(false)).toBe('opengit_oidc')
   })
 
   it('sets hardened cookie attributes', () => {
@@ -158,7 +158,7 @@ describe('CSRF derivation and mapping', () => {
     expect(timingSafeEqualString(token, `${token}x`)).toBe(false)
   })
 
-  it('maps the session identity to the shared ForgeLite user contract', () => {
+  it('maps the session identity to the shared OpenGit user contract', () => {
     expect(sessionUser(identity)).toEqual({
       login: 'alice',
       name: 'Alice Example',
@@ -173,7 +173,7 @@ describe('CSRF derivation and mapping', () => {
     const store = new InMemorySessionStore({ sweepIntervalMs: 0 })
     const session = await createTestSession(config, store)
     expect(store.size()).toBe(1)
-    expect(session.cookieName).toBe('forgelite_session')
+    expect(session.cookieName).toBe('opengit_session')
     expect(session.csrfToken.length).toBeGreaterThan(20)
   })
 })

@@ -3,11 +3,11 @@
  *
  * Emails are deliberately not mapped: `AdminUserSummary` keeps the field for
  * contract compatibility but the BFF returns an empty string. Admin APIs expose
- * contact data upstream, but the ForgeLite admin UI does not need it and it
+ * contact data upstream, but the OpenGit admin UI does not need it and it
  * should not become a bulk PII export surface.
  */
 
-import type { AdminRunnerSummary, AdminUserSummary } from '@forgelite/shared'
+import type { AdminRunnerSummary, AdminUserSummary } from '@opengit/shared'
 import { nonEmptyString } from './mappers.js'
 
 /** Raw `ActionRunner` from `GET /admin/actions/runners`. */

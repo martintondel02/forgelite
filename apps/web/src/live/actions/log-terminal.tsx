@@ -14,7 +14,7 @@ import {
   RefreshCw,
   SquareTerminal,
 } from 'lucide-react';
-import type { WorkflowLogResponse } from '@forgelite/shared';
+import type { WorkflowLogResponse } from '@opengit/shared';
 import { Button, Skeleton, Spinner } from '../../components/ui';
 import { cn, copyToClipboard } from '../../lib/utils';
 import { ApiError, errorMessage } from '../api';

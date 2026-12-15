@@ -2,7 +2,7 @@ import type {
   CreateRepositoryWebhookRequest,
   RepositoryWebhook,
   UpdateRepositoryWebhookRequest,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 
 /**
  * Pure mapping and validation for the live repository-webhook slice.
@@ -208,7 +208,7 @@ export function validateWebhookUrl(value: string): string | null {
   try {
     parsed = new URL(trimmed);
   } catch {
-    return 'Enter a full URL, for example https://example.com/hooks/forgelite.';
+    return 'Enter a full URL, for example https://example.com/hooks/opengit.';
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return 'The payload URL must use http:// or https://.';

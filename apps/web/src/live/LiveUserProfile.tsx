@@ -10,7 +10,7 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
-import type { ForgeLiteUserProfile } from '@forgelite/shared';
+import type { OpenGitUserProfile } from '@opengit/shared';
 import { Badge, Button, EmptyState, RelativeTime, Skeleton } from '../components/ui';
 import { ApiError, errorMessage } from './api';
 import { LiveAvatar } from './identity';
@@ -20,7 +20,7 @@ import '../styles/profile.css';
 /**
  * Live profile for `/users/:login`.
  *
- * Renders the shared `ForgeLiteUserProfile` contract with the prototype's
+ * Renders the shared `OpenGitUserProfile` contract with the prototype's
  * profile visual language. Repository links point at the live pull-request
  * list until the repository code route is wired (the code explorer integration
  * is handled separately).
@@ -28,7 +28,7 @@ import '../styles/profile.css';
 
 type ProfileState =
   | { status: 'loading' }
-  | { status: 'ready'; profile: ForgeLiteUserProfile }
+  | { status: 'ready'; profile: OpenGitUserProfile }
   | { status: 'error'; error: unknown };
 
 function websiteHref(website: string): string {
@@ -107,7 +107,7 @@ function ProfileError({
           <EmptyState
             icon={UserRound}
             title="User not found"
-            body={`There is no account named @${login} on this ForgeLite instance. It may have been renamed or removed.`}
+            body={`There is no account named @${login} on this OpenGit instance. It may have been renamed or removed.`}
             actions={<Button onClick={onBack}>Back to dashboard</Button>}
           />
         </div>

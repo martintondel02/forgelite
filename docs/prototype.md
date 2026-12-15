@@ -1,19 +1,19 @@
-# ForgeLite prototype
+# OpenGit prototype
 
 **The original high-craft frontend prototype, preserved as the design reference for the production build.**
 
-ForgeLite is a complete, stateful React + TypeScript interface for a self-hosted Git
+OpenGit is a complete, stateful React + TypeScript interface for a self-hosted Git
 platform. It does **not** include a backend, database, or real Git protocol server — the
 focus is 100% on the developer experience: information-dense views, keyboard-first
 navigation, two carefully tuned themes, and realistic mock data that makes every screen
 feel like a product that has been running for years.
 
 > **Planning the production version?** Read the
-> [ForgeLite production architecture & product specification](FORGELITE_PRODUCTION_SPEC.md).
+> [OpenGit production architecture & product specification](OPENGIT_PRODUCTION_SPEC.md).
 > It covers the Forgejo-backed architecture, API gap analysis, auth model, hosting,
 > security, and delivery plan.
 
-![ForgeLite dashboard, dark theme](screenshots/dashboard-dark.png)
+![OpenGit dashboard, dark theme](screenshots/dashboard-dark.png)
 
 | Code explorer | Pull request review |
 | --- | --- |

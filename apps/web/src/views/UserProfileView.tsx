@@ -346,7 +346,7 @@ export function UserProfileView({ login }: { login: string }) {
         )}
 
         <footer className="profile-footer">
-          <span>{person.name} · ForgeLite member since 2023</span>
+          <span>{person.name} · OpenGit member since 2023</span>
           <span className="spacer" />
           <UserLink login={currentUser.login} showAvatar avatarSize="xs" />
           <span className="profile-footer__sep">·</span>

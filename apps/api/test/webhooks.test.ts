@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { RepositoryWebhook } from '@forgelite/shared'
+import type { RepositoryWebhook } from '@opengit/shared'
 import {
   buildTestApp,
   createTestSession,

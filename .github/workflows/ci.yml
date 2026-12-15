@@ -1,4 +1,4 @@
-# ForgeLite CI — Node build plus a production-image smoke test.
+# OpenGit CI — Node build plus a production-image smoke test.
 #
 # - `build` needs only Node 24 (install, typecheck, test, build).
 # - `production-image` builds the root Dockerfile and smoke-tests the container
@@ -55,7 +55,7 @@ jobs:
       - name: Build web in live mode
         # The production Docker image uses VITE_LIVE_API=true; keep that path
         # compiling in CI even though the default local build is demo mode.
-        run: VITE_LIVE_API=true npm run build -w @forgelite/web
+        run: VITE_LIVE_API=true npm run build -w @opengit/web
 
   production-image:
     name: production image build + smoke test
@@ -69,52 +69,52 @@ jobs:
         # Not reused anywhere: the smoke test never authenticates. Values are
         # format-valid so the BFF config validation and entrypoint accept them.
         run: |
-          mkdir -p /tmp/forgelite-ci-secrets
-          openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' > /tmp/forgelite-ci-secrets/forgejo-jwt
-          openssl rand -base64 48 | tr -d '\n' > /tmp/forgelite-ci-secrets/session
-          openssl rand -base64 24 | tr -d '\n' > /tmp/forgelite-ci-secrets/oidc
+          mkdir -p /tmp/opengit-ci-secrets
+          openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' > /tmp/opengit-ci-secrets/forgejo-jwt
+          openssl rand -base64 48 | tr -d '\n' > /tmp/opengit-ci-secrets/session
+          openssl rand -base64 24 | tr -d '\n' > /tmp/opengit-ci-secrets/oidc
 
       - name: Build production image
-        run: docker build -t forgelite/web:ci .
+        run: docker build -t opengit/web:ci .
 
       - name: Verify live-mode SPA bundle and scoped production dependencies
         run: |
-          docker run --rm --entrypoint sh forgelite/web:ci -c 'ls /app/apps/web/dist/assets/ | grep -q "^LiveRoot-.*\.js$"'
-          docker run --rm --entrypoint sh forgelite/web:ci -c 'test -d node_modules/fastify && test ! -d node_modules/react && test ! -d node_modules/vite'
+          docker run --rm --entrypoint sh opengit/web:ci -c 'ls /app/apps/web/dist/assets/ | grep -q "^LiveRoot-.*\.js$"'
+          docker run --rm --entrypoint sh opengit/web:ci -c 'test -d node_modules/fastify && test ! -d node_modules/react && test ! -d node_modules/vite'
 
       - name: Start container and smoke-test health + static SPA
         run: |
-          docker run -d --name forgelite-ci -p 127.0.0.1:18787:8787 \
+          docker run -d --name opengit-ci -p 127.0.0.1:18787:8787 \
             -e NODE_ENV=production \
             -e PORT=8787 \
             -e FORGEJO_PUBLIC_URL=http://localhost:3000 \
             -e FORGEJO_INTERNAL_URL=http://127.0.0.1:3000 \
             -e OIDC_CLIENT_ID=ci-client-id \
-            -e OIDC_CLIENT_SECRET="$(cat /tmp/forgelite-ci-secrets/oidc)" \
+            -e OIDC_CLIENT_SECRET="$(cat /tmp/opengit-ci-secrets/oidc)" \
             -e OIDC_REDIRECT_URI=http://localhost:8787/auth/callback \
-            -e SESSION_SECRET="$(cat /tmp/forgelite-ci-secrets/session)" \
+            -e SESSION_SECRET="$(cat /tmp/opengit-ci-secrets/session)" \
             -e COOKIE_SECURE=true \
             -e PUBLIC_GIT_URL=http://localhost:3000 \
             -e PUBLIC_SSH_PORT=2222 \
-            forgelite/web:ci
+            opengit/web:ci
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18787/api/health >/dev/null 2>&1; then break; fi
             sleep 1
           done
           curl -fsS http://127.0.0.1:18787/api/health | grep -q '"ok":true'
-          curl -fsS http://127.0.0.1:18787/ -o /tmp/forgelite-ci-index.html
-          grep -q 'id="root"' /tmp/forgelite-ci-index.html
-          grep -q '/assets/' /tmp/forgelite-ci-index.html
+          curl -fsS http://127.0.0.1:18787/ -o /tmp/opengit-ci-index.html
+          grep -q 'id="root"' /tmp/opengit-ci-index.html
+          grep -q '/assets/' /tmp/opengit-ci-index.html
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18787/api/nope)" = "404"
           echo "production image smoke test passed"
 
       - name: Container logs (on failure)
         if: failure()
-        run: docker logs forgelite-ci || true
+        run: docker logs opengit-ci || true
 
       - name: Remove container
         if: always()
-        run: docker rm -f forgelite-ci || true
+        run: docker rm -f opengit-ci || true
 
   deployment-config:
     name: deployment config checks (no Docker daemon)

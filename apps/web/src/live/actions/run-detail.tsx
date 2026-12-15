@@ -12,7 +12,7 @@ import {
   SquareTerminal,
   Workflow,
 } from 'lucide-react';
-import type { WorkflowJob, WorkflowRunDetail, WorkflowStep } from '@forgelite/shared';
+import type { WorkflowJob, WorkflowRunDetail, WorkflowStep } from '@opengit/shared';
 import {
   Badge,
   Button,

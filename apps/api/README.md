@@ -1,6 +1,6 @@
-# @forgelite/api — ForgeLite BFF
+# @opengit/api — OpenGit BFF
 
-Fastify 5 + TypeScript BFF for ForgeLite. It is the only server-side component
+Fastify 5 + TypeScript BFF for OpenGit. It is the only server-side component
 that talks to Forgejo: it owns OIDC login, server-side sessions, the Forgejo
 API adapter and the aggregated read API consumed by the SPA in `apps/web`.
 
@@ -19,7 +19,7 @@ Browser ──HTTPS + session cookie──▶ BFF (/api, /auth) ──X-WEBAUTH-
   the reverse-proxy identity header (`X-WEBAUTH-USER`) derived from the
   server-side session.
 - **Aggregation / normalisation** — dashboard, repo overview, tree, file and
-  notification inbox mapped to the stable contracts in `@forgelite/shared`
+  notification inbox mapped to the stable contracts in `@opengit/shared`
   (plus a few BFF-local DTOs listed under "Integration gaps").
 - **SPA hosting** — serves `apps/web/dist` with an `index.html` fallback when a
   build is present.
@@ -71,7 +71,7 @@ storage. Forgejo remains the source of truth for permissions.
 
 All routes are same-origin; errors use
 `{ error: { code, message, fieldErrors?, upstreamStatus? } }`
-(`ApiErrorBody` in `@forgelite/shared`).
+(`ApiErrorBody` in `@opengit/shared`).
 
 | Method | Route | Auth | Response contract |
 | --- | --- | --- | --- |
@@ -122,7 +122,7 @@ All routes are same-origin; errors use
 | GET | `/api/repos/:owner/:repo/actions/runs/:runId/jobs/:jobId/logs` | session | `WorkflowLogResponse` — normalized/truncated job or step log text |
 | GET | `/api/repos/:owner/:repo/search/files?q=&limit=&ref=` | session | `SearchResponse` — bounded repository path search (`kind: "file"`) |
 | GET | `/api/repos/:owner/:repo/overview` | session | `RepoOverviewResponse` — repo, branches, tags, latest commit |
-| GET | `/api/users/:login` | session | `ForgeLiteUserProfile` — public profile + public repositories |
+| GET | `/api/users/:login` | session | `OpenGitUserProfile` — public profile + public repositories |
 | GET | `/api/repos/:owner/:repo/tree?ref=&path=` | session | `TreeResponse` |
 | GET | `/api/repos/:owner/:repo/file?ref=&path=` | session | `FileResponse` (content capped at 512 KiB, binary/truncated flags) |
 | GET | `/api/repos/:owner/:repo/raw?ref=&path=` | session | raw bytes **download** (4 MiB cap): always `attachment`, `nosniff`, sandbox CSP, `private` cache; non-inert MIME coerced to `application/octet-stream` |
@@ -204,7 +204,7 @@ is always present (empty array when a PR has no inline comments).
   the exact same path/side/line collapse into one thread.
 - **Resolve overlay**: Forgejo 17 has no resolve API, so the BFF owns
   `resolved`/`resolvedBy`/`resolvedAt` per repo + pull + thread id
-  (`forgelite_review_thread_resolution`, auto-created when `DATABASE_URL` is
+  (`opengit_review_thread_resolution`, auto-created when `DATABASE_URL` is
   set, in-memory fallback otherwise). If a raw Forgejo comment carries
   `resolver`, it is treated as resolved when the overlay is absent; the overlay
   always wins (so a thread can be re-opened). `POST .../threads/{id}/resolve`
@@ -262,11 +262,11 @@ tree scan** at the resolved ref (default branch when `ref` is absent):
 
 ### Public user profile
 
-`GET /api/users/:login` returns `ForgeLiteUserProfile`:
+`GET /api/users/:login` returns `OpenGitUserProfile`:
 
 - `GET /users/{login}` for identity/bio/company/location/website/followers and
   `GET /users/{login}/repos?limit=50` for the public repository list, mapped
-  through the existing `toForgeLiteUser`/`toRepoSummary` (config-derived clone
+  through the existing `toOpenGitUser`/`toRepoSummary` (config-derived clone
   URLs, cached owner-type probe).
 - Only public data: private repositories are filtered out defensively,
   `publicRepos` counts the returned public repositories (cap 50), and the email
@@ -419,7 +419,7 @@ API auth enabled (see `docs/runbooks/local-dev.md`).
 npm install
 
 cp apps/api/.env.example apps/api/.env     # then edit values
-npm run dev -w @forgelite/api              # BFF on http://127.0.0.1:8787
+npm run dev -w @opengit/api              # BFF on http://127.0.0.1:8787
 npm run dev:web                            # SPA on http://127.0.0.1:5173, proxies /api + /auth
 ```
 
@@ -452,23 +452,23 @@ probes such as `curl http://127.0.0.1:8787/api/health`; do not register the BFF
 port as the OAuth callback. The production callback remains
 `https://<APP_HOST>/auth/callback`.
 
-With `COOKIE_SECURE=false` the session cookie is named `forgelite_session` and
+With `COOKIE_SECURE=false` the session cookie is named `opengit_session` and
 `http://127.0.0.1:5173`/`:4173` are accepted origins so the Vite dev proxy works.
-In production the cookie becomes `__Host-forgelite_session`.
+In production the cookie becomes `__Host-opengit_session`.
 
 Build/run a production bundle:
 
 ```bash
-npm run build -w @forgelite/api            # tsc -> apps/api/dist
-WEB_DIST=apps/web/dist npm run start -w @forgelite/api
+npm run build -w @opengit/api            # tsc -> apps/api/dist
+WEB_DIST=apps/web/dist npm run start -w @opengit/api
 ```
 
 ## Tests
 
 ```bash
-npm run typecheck -w @forgelite/api
-npm run build -w @forgelite/api
-npm test -w @forgelite/api
+npm run typecheck -w @opengit/api
+npm run build -w @opengit/api
+npm test -w @opengit/api
 ```
 
 Vitest covers id_token rejection/happy paths (HS256, RSA+JWKS, nonce, issuer,
@@ -479,7 +479,7 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
 
 ## Integration gaps / TODOs
 
-- **PostgreSQL state**: when `DATABASE_URL` is set, Compose supplies it as a secret and the BFF opens two pools — `PostgresSessionStore` (spec 5.7: session-id hashes only, `forgelite_session`, expiry/cleanup, backs `/api/ready`) and `PostgresThreadResolutionStore` (the inline-thread resolve overlay, `forgelite_review_thread_resolution`, PK `repo_full_name/pull_number/thread_id`). Both create their schema on boot and are disposed on shutdown; no secrets are logged. Without `DATABASE_URL` both fall back to in-memory stores (local/dev only; multi-replica deployments must use PostgreSQL).
+- **PostgreSQL state**: when `DATABASE_URL` is set, Compose supplies it as a secret and the BFF opens two pools — `PostgresSessionStore` (spec 5.7: session-id hashes only, `opengit_session`, expiry/cleanup, backs `/api/ready`) and `PostgresThreadResolutionStore` (the inline-thread resolve overlay, `opengit_review_thread_resolution`, PK `repo_full_name/pull_number/thread_id`). Both create their schema on boot and are disposed on shutdown; no secrets are logged. Without `DATABASE_URL` both fall back to in-memory stores (local/dev only; multi-replica deployments must use PostgreSQL).
 - **BFF-local DTOs**: `ConfigResponse`, `RepoOverviewResponse`, `BranchInfo`,
   `TagInfo`, `CommitInfo`, `NotificationsResponse`/`NotificationItem` and
   `ReadyResponse` live in `src/types.ts` because they are not yet in

@@ -1,6 +1,6 @@
 # Contributing
 
-ForgeLite is a production implementation of the design in [docs/prototype.md](docs/prototype.md), built on Forgejo. Read the [production specification](docs/FORGELITE_PRODUCTION_SPEC.md) before changing architecture.
+OpenGit is a production implementation of the design in [docs/prototype.md](docs/prototype.md), built on Forgejo. Read the [production specification](docs/OPENGIT_PRODUCTION_SPEC.md) before changing architecture.
 
 ## Setup
 

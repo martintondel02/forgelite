@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify'
-import type { ForgeLiteUserProfile, RepoSummary } from '@forgelite/shared'
+import type { OpenGitUserProfile, RepoSummary } from '@opengit/shared'
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
 import { ApiError } from '../errors.js'
 import { assertUserLogin, readParam } from '../lib/validation.js'
 import type { ForgejoRepository, ForgejoUser } from '../forgejo/types.js'
-import { asArray, nonEmptyString, toForgeLiteUser, toRepoSummary } from '../forgejo/mappers.js'
+import { asArray, nonEmptyString, toOpenGitUser, toRepoSummary } from '../forgejo/mappers.js'
 
 /**
  * Public user profile.
@@ -41,7 +41,7 @@ export function registerUserRoutes(app: FastifyInstance, services: Services): vo
 
     const ownerType = await services.ownerTypes.resolve(client, login)
     const isSelf = login.toLowerCase() === session.record.login.toLowerCase()
-    const user = toForgeLiteUser(rawUser, { login })
+    const user = toOpenGitUser(rawUser, { login })
     if (!isSelf) user.email = null
 
     const rawRepositories = asArray<ForgejoRepository>(reposResult?.data)
@@ -49,7 +49,7 @@ export function registerUserRoutes(app: FastifyInstance, services: Services): vo
       .filter((repo) => repo.private !== true)
       .map((repo) => toRepoSummary(repo, services.config, ownerType))
 
-    const profile: ForgeLiteUserProfile = {
+    const profile: OpenGitUserProfile = {
       user,
       bio: nonEmptyString(rawUser.description) ?? null,
       company: nonEmptyString(rawUser.company) ?? null,

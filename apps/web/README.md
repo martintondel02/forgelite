@@ -1,15 +1,15 @@
-# @forgelite/web
+# @opengit/web
 
-ForgeLite's React + TypeScript SPA. The original high-craft prototype is the
+OpenGit's React + TypeScript SPA. The original high-craft prototype is the
 **default build**; the live production path is opt-in at build time and is
 code-split into its own chunk.
 
 ```bash
-npm run dev       -w @forgelite/web   # Vite on http://127.0.0.1:5173
-npm run typecheck -w @forgelite/web
-npm run test      -w @forgelite/web   # Node 24 `node --test` (no extra deps)
-npm run build     -w @forgelite/web   # → apps/web/dist
-npm run preview   -w @forgelite/web
+npm run dev       -w @opengit/web   # Vite on http://127.0.0.1:5173
+npm run typecheck -w @opengit/web
+npm run test      -w @opengit/web   # Node 24 `node --test` (no extra deps)
+npm run build     -w @opengit/web   # → apps/web/dist
+npm run preview   -w @opengit/web
 ```
 
 ## Demo mode (default)
@@ -26,10 +26,10 @@ Build or serve the app with `VITE_LIVE_API=true`:
 
 ```bash
 # Local development, with the BFF on :8787 (Vite proxies /api and /auth there)
-VITE_LIVE_API=true npm run dev -w @forgelite/web
+VITE_LIVE_API=true npm run dev -w @opengit/web
 
 # Production bundle embedded in the BFF image
-VITE_LIVE_API=true npm run build -w @forgelite/web
+VITE_LIVE_API=true npm run build -w @opengit/web
 ```
 
 To avoid typing the variable, create `apps/web/.env.local` (git-ignored):
@@ -67,7 +67,7 @@ origin.
 | `PATCH …/pulls/:number/threads/:threadId/comments/:commentId` | Edit an inline thread comment (BFF recreates it upstream). |
 | `DELETE …/pulls/:number/threads/:threadId/comments/:commentId` | Delete an inline thread comment. |
 | `GET /api/repos/:owner/:repo/search/files?q=&limit=` | Repo-scoped file search for the command palette. |
-| `GET /api/users/:login` | Live user profile (`ForgeLiteUserProfile`). |
+| `GET /api/users/:login` | Live user profile (`OpenGitUserProfile`). |
 | `GET /api/search?q=&limit=` | Global palette search (repositories, PRs, issues, people). |
 | `GET /api/repos/:owner/:repo/actions/runs` | Actions run list (`limit`/`page`/`status`). |
 | `GET /api/repos/:owner/:repo/actions/runs/:runId` | Run detail: jobs, steps, status. |
@@ -81,7 +81,7 @@ retry. Every failure is normalised to `ApiError` (`status`, `code`, `message`,
 ### Expired sessions
 
 A `401` from any API call other than the `GET /api/session` probe dispatches a
-`forgelite:session-expired` event on `window`. `LiveSessionProvider` listens,
+`opengit:session-expired` event on `window`. `LiveSessionProvider` listens,
 re-reads the session once and renders the sign-in screen; dashboards/lists drop
 their stale snapshot and show their error state instead of a refresh banner. A
 ref guard allows only one automatic re-check per expiry, so a server that
@@ -93,7 +93,7 @@ page load). The sign-out flow also walks `POST /auth/logout` →
 ### Live screens and states
 
 - **Boot** — branded "connecting" splash while `GET /api/session` runs.
-- **Sign-in** — polished handoff screen ("Continue with ForgeLite") using the
+- **Sign-in** — polished handoff screen ("Continue with OpenGit") using the
   existing design tokens, with the Forgejo/self-hosted explanation, instance
   version and OAuth `auth_error` codes surfaced.
 - **Header** — real avatar (Forgejo URL with generated-initials fallback),
@@ -114,10 +114,10 @@ page load). The sign-out flow also walks `POST /auth/logout` →
   a repository context; file results navigate to
   `/repos/:owner/:repo/blob/:ref/:path` and people to `/users/:login`. Honest
   empty/error states; no fake results.
-- **User profiles** — `/users/:login` renders `ForgeLiteUserProfile` with the
+- **User profiles** — `/users/:login` renders `OpenGitUserProfile` with the
   prototype profile language: avatar/name/login/admin, bio, company, location,
   website, followers/following/public-repo stats and the public repository
-  list (linked to the live PR list until the code explorer is wired).
+  list (linking to the live repository code route).
   Loading skeleton, 404 and retryable error states.
 - **Actions** — run list with paging/refresh/status filters and honest
   empty/error states; run detail with dependency/job/step metadata, lazy job
@@ -126,16 +126,17 @@ page load). The sign-out flow also walks `POST /auth/logout` →
 - **Live indicator** — "Live" chips in the header, dashboard eyebrow and
   footer. There are no fixture fallbacks in live mode: if the API is down the
   surface says so instead of showing demo numbers.
-- **Unwired routes** — repository code, settings and admin still show an honest
-  "not wired to the live API yet" screen. (Code explorer integration is a
-  separate slice; file-search results currently land on that honest screen.)
+- **Live routes** — dashboard, pulls, Actions, issues, notifications, code explorer,
+  settings, repository webhooks, admin, user profiles and command-palette search
+  are wired against the BFF. Remaining sections (e.g. other settings groups)
+  show honest unavailable states rather than demo data.
 
 ## Live pull requests (phase 1)
 
 The existing prototype PR screens are reused unchanged in layout/interaction,
 with a live adapter and persistence bridge:
 
-- `src/live/pr-adapter.ts` maps `@forgelite/shared` transport DTOs
+- `src/live/pr-adapter.ts` maps `@opengit/shared` transport DTOs
   (`PullRequestSummary/Detail`, `RepoSummary`, `PullActor`, commits, diff hunks,
   checks, timeline, reviews) onto the prototype view models (`Repo`,
   `PullRequest`, `TimelineItem`, `DiffFile`, `CheckRun`, …). It is pure and
@@ -182,7 +183,7 @@ src/live/
   api.ts           typed same-origin client, ApiError, CSRF, apiRequest
   pulls-api.ts     GET repos/pulls/detail + review/merge/comment/state and
                   thread reply/resolve/comment-edit/delete mutations
-  pr-adapter.ts    @forgelite/shared DTOs → prototype view models (pure)
+  pr-adapter.ts    @opengit/shared DTOs → prototype view models (pure)
   thread-adapter.ts inline review threads → prototype threads; drafts → review comments
   users-api.ts     GET /api/users/:login client + defensive profile normalisation
   LiveUserProfile.tsx live `/users/:login` profile screen
@@ -216,7 +217,7 @@ and capability checks that default to enabled.
 dependencies):
 
 ```bash
-npm test -w @forgelite/web
+npm test -w @opengit/web
 ```
 
 Coverage: logout fallback chain, session-expiry event discipline (401 probe
@@ -240,4 +241,4 @@ settings and instance admin. Next steps: wire the code explorer route so file
 results open the real viewer, PR creation, reviewer/metadata editing, Actions
 mutations, Forgejo web-URL routing for commit links, SSE for logs/notifications,
 and eventually replacing `useLiveQuery` with TanStack Query plus an
-OpenAPI-generated client (see `docs/FORGELITE_PRODUCTION_SPEC.md` §5.9).
+OpenAPI-generated client (see `docs/OPENGIT_PRODUCTION_SPEC.md` §5.9).

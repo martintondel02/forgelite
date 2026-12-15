@@ -3,7 +3,7 @@ import type {
   PullReviewComment,
   PullReviewThread,
   PullThreadSide,
-} from '@forgelite/shared'
+} from '@opengit/shared'
 import type { ForgejoReviewComment } from './types.js'
 import type { ThreadResolutionRecord } from '../auth/thread-resolution-store.js'
 import { nonEmptyString } from './mappers.js'
@@ -37,7 +37,7 @@ export function threadIdFor(
 ): string {
   const key = `${repoFullName.trim().toLowerCase()}#${pullNumber}:${path}|${side}|${line ?? 'file'}`
   const digest = createHash('sha256')
-    .update(`forgelite:thread:${THREAD_ID_VERSION}:${key}`)
+    .update(`opengit:thread:${THREAD_ID_VERSION}:${key}`)
     .digest('base64url')
   return `${THREAD_ID_PREFIX}${digest}`
 }

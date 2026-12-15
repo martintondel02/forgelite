@@ -30,7 +30,7 @@ import type {
   IssueLabelOption,
   IssueMilestoneOption,
   IssueState,
-} from '@forgelite/shared';
+} from '@opengit/shared';
 import {
   Avatar,
   AvatarStack,

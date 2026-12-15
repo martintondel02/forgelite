@@ -1,5 +1,5 @@
 #!/bin/sh
-# ForgeLite production container entrypoint.
+# OpenGit production container entrypoint.
 #
 # The Compose stack delivers BFF secrets as files under /run/secrets/ (Compose
 # secrets). The Fastify BFF reads plain environment variables, so this
@@ -17,7 +17,7 @@ file_env() {
 	eval "file_path=\${${file_var}:-}"
 	if [ -n "$file_path" ]; then
 		if [ ! -r "$file_path" ]; then
-			echo "forgelite-entrypoint: ${file_var} points to an unreadable file: ${file_path}" >&2
+			echo "opengit-entrypoint: ${file_var} points to an unreadable file: ${file_path}" >&2
 			exit 1
 		fi
 		value="$(cat "$file_path")"
@@ -39,11 +39,11 @@ require_real_secret() {
 	eval "value=\${${var}:-}"
 	case "$value" in
 	"")
-		echo "forgelite-entrypoint: ${var} is empty; set it in deploy/.env" >&2
+		echo "opengit-entrypoint: ${var} is empty; set it in deploy/.env" >&2
 		exit 1
 		;;
 	replace-with-*)
-		echo "forgelite-entrypoint: ${var} still contains the .env.example placeholder; generate a real secret" >&2
+		echo "opengit-entrypoint: ${var} still contains the .env.example placeholder; generate a real secret" >&2
 		exit 1
 		;;
 	esac
@@ -59,13 +59,13 @@ if [ -n "${DATABASE_URL:-}" ]; then
 	postgres://*|postgresql://*)
 		;;
 	*)
-		echo "forgelite-entrypoint: DATABASE_URL must be a postgres:// or postgresql:// URL" >&2
+		echo "opengit-entrypoint: DATABASE_URL must be a postgres:// or postgresql:// URL" >&2
 		exit 1
 		;;
 	esac
 	case "$DATABASE_URL" in
 	*replace-with-*)
-		echo "forgelite-entrypoint: DATABASE_URL still contains a replace-with-... placeholder; configure deploy/.env" >&2
+		echo "opengit-entrypoint: DATABASE_URL still contains a replace-with-... placeholder; configure deploy/.env" >&2
 		exit 1
 		;;
 	esac

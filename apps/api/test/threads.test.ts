@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PullRequestDetail } from '@forgelite/shared'
+import type { PullRequestDetail } from '@opengit/shared'
 import {
   InMemoryThreadResolutionStore,
   PostgresThreadResolutionStore,
@@ -637,13 +637,13 @@ describe('thread resolution store', () => {
   it('creates the PostgreSQL schema, parameterizes queries and disposes the pool', async () => {
     const pool = new FakeResolutionPool()
     const store = new PostgresThreadResolutionStore({
-      connectionString: 'postgres://forgelite:secret@127.0.0.1:5432/forgelite',
+      connectionString: 'postgres://opengit:secret@127.0.0.1:5432/opengit',
       pool,
     })
     await store.initialize()
     const createCall = pool.calls.find((call) => call.sql.includes('create table if not exists'))
     expect(createCall).toBeDefined()
-    expect(createCall?.sql).toContain('forgelite_review_thread_resolution')
+    expect(createCall?.sql).toContain('opengit_review_thread_resolution')
     expect(createCall?.sql).toContain('primary key (repo_full_name, pull_number, thread_id)')
 
     pool.rows = [
