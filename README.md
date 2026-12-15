@@ -1,147 +1,118 @@
 # ForgeLite
 
-**A self-hosted Git hosting experience, built as a high-craft frontend prototype.**
+**A self-hosted Git platform with a high-craft, keyboard-first interface.**
 
-ForgeLite is a complete, stateful React + TypeScript interface for a self-hosted Git
-platform. It does **not** include a backend, database, or real Git protocol server — the
-focus is 100% on the developer experience: information-dense views, keyboard-first
-navigation, two carefully tuned themes, and realistic mock data that makes every screen
-feel like a product that has been running for years.
+ForgeLite pairs a purpose-built React experience with **Forgejo as the unmodified forge engine**. Forgejo owns Git, permissions, pull requests, issues, Actions and webhooks. ForgeLite owns the product surface: the shell, command palette, code explorer, review experience, dashboards, settings and the typed integration layer that makes them real.
 
-> **Planning the production version?** Read the
-> [ForgeLite production architecture & product specification](docs/FORGELITE_PRODUCTION_SPEC.md).
-> It covers the Forgejo-backed architecture, API gap analysis, auth model, hosting,
-> security, and delivery plan.
+> **Status: production foundation under active construction.**
+> The original frontend prototype is preserved at [docs/prototype.md](docs/prototype.md).
+> The production architecture and decision record is [docs/FORGELITE_PRODUCTION_SPEC.md](docs/FORGELITE_PRODUCTION_SPEC.md).
 
-![ForgeLite dashboard, dark theme](docs/screenshots/dashboard-dark.png)
+**Repository:** [github.com/martintondel02/forgelite](https://github.com/martintondel02/forgelite)
 
-| Code explorer | Pull request review |
-| --- | --- |
-| ![Syntax-highlighted code viewer with blame](docs/screenshots/code-blame.png) | ![Unified diff review with file rail](docs/screenshots/pull-request-files.png) |
+![ForgeLite prototype dashboard](docs/screenshots/dashboard-dark.png)
 
-| CI pipeline run | Self-hosted instance admin |
-| --- | --- |
-| ![Workflow run graph and terminal logs](docs/screenshots/actions-run.png) | ![Instance health overview](docs/screenshots/admin-overview.png) |
+## Architecture
 
-The command menu, light theme and phone layout are also in
-[`docs/screenshots`](docs/screenshots).
+```text
+Browser
+  │  HTTPS, server-side session cookie
+  ▼
+Caddy ── app.example.com ──► ForgeLite web + BFF (Node)
+  │                              │  private API network
+  │                              ▼
+  │                           Forgejo (unmodified)
+  │                              │
+  │                              ├── PostgreSQL
+  │                              ├── bare repositories
+  │                              └── Forgejo Runner / object storage
+  │
+  └── git.example.com ──────► Forgejo Git HTTP + LFS + SSH
+```
 
-## Run it locally
+- **Forgejo is not forked.** It is pinned, upgraded independently, and never serves the primary UI.
+- The BFF authenticates users with Forgejo OIDC, uses only the verified `id_token` for identity, and calls Forgejo through a private trusted-proxy identity header.
+- No OAuth access token is used for API calls, stored in the browser, or written to logs.
+- Browser sessions are opaque, server-side, `HttpOnly` cookies. PATs are created and revealed once through the BFF, never persisted.
+- Deployment is a small, auditable Compose stack with a separate repository volume, private API network and rootless Forgejo image.
+
+Read the full rationale, API gap analysis, threat model and phased plan in the **[production specification](docs/FORGELITE_PRODUCTION_SPEC.md)**.
+
+## Repository layout
+
+```text
+apps/web/          React 19 + TypeScript SPA; production shell plus preserved demo prototype
+apps/api/          Fastify BFF: OIDC id_token auth, sessions, Forgejo adapter, aggregation
+packages/shared/   Shared transport contracts between web and API
+deploy/            Compose stack, Caddy config and environment template
+docs/              Production spec, prototype archive, runbooks and screenshots
+```
+
+## Local development
+
+Requires Node.js 24+.
 
 ```bash
 npm install
-npm run dev
+npm run typecheck
+npm run build
 ```
 
-Open **http://127.0.0.1:5173**.
+The demo prototype runs without a backend:
 
 ```bash
-npm run build     # typecheck + production build
-npm run preview   # preview the production build on :4173
+npm run dev:web
+# http://127.0.0.1:5173
 ```
 
-Requires Node 20.19+ (or 22.12+).
+Live mode requires Forgejo and the BFF:
 
-## What is inside
-
-### Platform shell
-- Global navigation with organization/user switcher, breadcrumbs, create menu, instance
-  health, notification inbox and profile menu.
-- **Command palette** (`Ctrl/Cmd + K`) that fuzzy-searches repositories, pull requests,
-  issues, files, commits and quick actions. **`T`** opens the file finder directly.
-  Arrow keys + `Enter` navigate; `Tab` switches between Everything and Files.
-- Notification drawer with read/unread toggling, unread counts and deep links.
-- Keyboard shortcut sheet (`?`). `G` then `H/C/P/I/A/S` jumps between surfaces.
-  `Shift + D` toggles dark/light mode.
-- Responsive layouts for desktop, tablet and phone; loading skeletons and empty states.
-
-### Repository code explorer
-- Four repositories, including three deeply detailed codebases (`nimbus`, `orbit-ui`,
-  `atlas`) and a brand-new empty repo with setup instructions.
-- Branch/tag switcher with search, protected markers, create-branch modal and commit
-  history drawer.
-- Directory tree + directory table, README preview/source, go-to-file filter.
-- Syntax-highlighted file viewer with line numbers, click/shift-click range selection,
-  `#L12-L24` deep links, copy permalink, raw mode, blame gutter with commit hover cards.
-- Create/edit-file workflow that writes a session commit, updates the tree and history,
-  and persists while navigating.
-- Clone popover with HTTPS/SSH commands and one-click copy feedback.
-
-### Pull requests, review & merge
-- 14 pull requests across the three main repositories with open/closed/merged states,
-  labels, reviewers, checks, timeline entries and realistic diffs.
-- Working list filters (state/search/author/label/sort) and `J`/`K` keyboard navigation.
-- PR detail tabs: Conversation, Commits, Checks and Files changed.
-- Unified and split diff modes, whitespace toggle, collapsible files, viewed state and a
-  file navigator.
-- Inline line-level review comments with Markdown, replies, resolve/unresolve threads,
-  and a final review flow (Approve / Request changes / Comment) that updates the PR live.
-- Working merge flow with merge commit, squash and rebase strategies, delete-branch
-  option, and an immediate transition to the merged state.
-
-### Actions & CI/CD
-- Workflow run list with state tabs, branch/workflow filters and run statistics.
-- Visual pipeline dependency graph, collapsible jobs and steps, ANSI-coloured terminal
-  logs, auto-follow logs, and a simulated "Re-run failed jobs" flow.
-
-### Self-hosted settings & administration
-- Repository settings: general form, access/integrations, webhooks with add/toggle/delete,
-  delivery history and a request/response **Test delivery** inspector.
-- Account settings: profile, appearance tied to the real theme engine, and personal
-  access tokens with scopes, one-time token reveal, expiry and revoke.
-- Instance administration: service health, degraded-SLO callouts, 7/14/30-day activity
-  chart, capacity gauges, runner fleet status and audit log.
-
-### The data
-Everything is local mock data in `src/data/`:
-- 9 cast members with generated local avatars (no remote images or fonts)
-- 54 commits, 89 real source files (Rust, TypeScript, HCL, YAML, shell, Markdown)
-- 14 detailed pull requests with multi-hunk diffs and review threads
-- 10 workflow runs with realistic jobs, steps and ANSI terminal logs
-- webhooks, deliveries, tokens, runners, issues, notifications and activity
-
-State that must survive navigation (PR reviews, inline threads, edits, tokens, webhooks,
-reruns, notifications) lives in `src/app-context.tsx`. Static fixtures live in the data
-modules. Browser reloads reset the session, by design for a prototype.
-
-## Stack
-
-React 19, TypeScript, Vite, plain CSS with design tokens, self-hosted Inter and JetBrains
-Mono variable fonts, and `lucide-react` icons. No component library, no CSS framework, no
-runtime external requests.
-
-## Project structure
-
-```
-src/
-  App.tsx                 routing, app state, keyboard layers
-  app-context.tsx         shared app state contract
-  components/             shell, command palette, inbox, shared UI primitives
-  components/code/        code explorer building blocks
-  components/pr/          pull request & diff review building blocks
-  data/                   cohesive mock ecosystem
-  lib/                    router, fuzzy search, syntax highlighting, utils
-  styles/                 global design system + feature styles
-  views/                  dashboard, code, PRs, issues, actions, settings, admin
+```bash
+cp .env.example .env
+# edit .env, then start Forgejo + API + web per docs/runbooks/local-dev.md
+npm run dev:api
+VITE_LIVE_API=true npm run dev:web
 ```
 
-## Keyboard reference
+`VITE_LIVE_API` is opt-in; without it the preserved demo data is used, so design work never depends on a running forge.
 
-| Keys | Action |
+## What is implemented
+
+- [x] Production monorepo, shared contracts, CI
+- [x] Existing high-craft prototype preserved and buildable
+- [x] BFF foundation: id_token-only OIDC, sessions, Forgejo client, core API
+- [x] Live web path: sign-in, session shell, real dashboard
+- [x] Deployment stack and runbooks
+- [ ] Repository explorer against real Forgejo data
+- [ ] Pull request review, inline comments, resolve and merge
+- [ ] Issues, notifications and command-palette search
+- [ ] Actions run view and log streaming
+- [ ] Settings, PATs, webhooks, admin telemetry
+
+The checkbox list is intentionally honest: the foundation is being built before the full parity surface.
+
+## Documentation
+
+- [Production architecture & product specification](docs/FORGELITE_PRODUCTION_SPEC.md)
+- [Prototype archive and interaction reference](docs/prototype.md)
+- [Local development runbook](docs/runbooks/local-dev.md)
+- [Backup and restore runbook](docs/runbooks/backup-restore.md)
+- [Deployment guide](deploy/README.md)
+
+## Design
+
+ForgeLite uses a single forge-orange accent against warm graphite in dark mode and warm paper in light mode. Semantic colour is reserved for state, diffs and syntax. Motion is short, purposeful and respects `prefers-reduced-motion`.
+
+The prototype screenshots remain the visual contract for the production build:
+
+| Dashboard | Code & blame |
 | --- | --- |
-| `⌘/Ctrl + K` | Command menu |
-| `T` | File finder |
-| `/` | Search |
-| `?` | Shortcut sheet |
-| `G` then `H` | Home |
-| `G` then `C/P/I/A/S` | Repository code / pulls / issues / actions / settings |
-| `J` / `K` | Move selection in lists |
-| `Shift + D` | Toggle theme |
-| `Esc` | Close overlay |
+| ![Dashboard](docs/screenshots/dashboard-dark.png) | ![Code viewer](docs/screenshots/code-blame.png) |
+| **PR review** | **Actions** |
+| ![Pull request review](docs/screenshots/pull-request-files.png) | ![Workflow run](docs/screenshots/actions-run.png) |
 
-## Design notes
+## Security and licensing
 
-The interface uses a single accent — forge orange — against warm graphite (dark) and
-warm paper (light). Semantic colours are reserved for state, diffs and syntax, and both
-themes use dedicated tokens for diff additions/deletions, focus rings, elevation and code
-syntax. Motion is short and purposeful, and respects `prefers-reduced-motion`.
+- Forgejo v9.0+ is GPLv3+. ForgeLite keeps Forgejo as an unmodified upstream dependency; distribution and branding need legal review before shipping.
+- The production stack is designed around a private Forgejo API, no browser-held OAuth tokens, header-spoofing prevention and rootless runners. This is not a substitute for an independent security review.
+- See the [security and operations section](docs/FORGELITE_PRODUCTION_SPEC.md#6-hosting-operations-and-security) of the spec.

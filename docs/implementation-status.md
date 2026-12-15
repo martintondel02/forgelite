@@ -1,0 +1,43 @@
+# Implementation status
+
+**Last updated:** 2026-12-15  
+**Phase:** production foundation (Phase 1)  
+**Target:** Forgejo 17.0.x during development, v18 stable / v19 LTS for GA  
+**Full plan:** [Production specification](FORGELITE_PRODUCTION_SPEC.md)
+
+## Current milestone
+
+The repository is no longer a standalone frontend prototype. It now has a production workspace:
+
+- `apps/web` — production React app plus the preserved demo prototype.
+- `apps/api` — Fastify BFF foundation: OIDC, sessions, Forgejo adapter and core read APIs.
+- `packages/shared` — transport contracts shared by both apps.
+- `deploy/` — Compose stack, Caddy and environment template.
+- `docs/` — specification, prototype archive and runbooks.
+
+## What is verified locally
+
+- The relocated web workspace builds with `npm run build -w @forgelite/web`.
+- The shared contract typechecks.
+- The BFF and deployment stack are implemented in parallel; verification results are recorded in the relevant PR/commit.
+
+## Next vertical slices
+
+1. **Repository explorer** — repository overview, refs, tree, file, README and real permissions.
+2. **Pull request review** — list/detail, diff parser, inline comments, threads and merge.
+3. **Issues and notifications** — real issue list/detail, comments and inbox.
+4. **Actions** — run list/detail, dependency graph, log streaming, rerun/cancel.
+5. **Settings and admin** — tokens, keys, webhooks, runner fleet and health.
+6. **Hardening** — Postgres session store, rate limits, cache authorization, Playwright, load and security tests.
+
+## Known deliberate gaps
+
+- The web SPA is still on the prototype's custom router in demo mode; production data uses the live path.
+- The BFF session store starts with an in-memory development store; PostgreSQL is required before production.
+- Blame, whitespace filtering, webhook delivery history and cross-repo file search need the BFF shims described in the spec.
+- Forgejo's review-resolve endpoint is version-gated (v17 shim / v18+ native).
+- The demo prototype remains the design reference and is not yet deleted.
+
+## How to work on it
+
+See the root [README](../README.md), [local development runbook](runbooks/local-dev.md), and the specification's delivery plan.
