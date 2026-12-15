@@ -146,6 +146,8 @@ def check_env_example(compose_text: str, compose: dict) -> None:
         "POSTGRES_PASSWORD",
         "FORGEJO_SECRET_KEY",
         "FORGEJO_JWT_SECRET",
+        "FORGELITE_DB_PASSWORD",
+        "FORGELITE_DATABASE_URL",
         "OIDC_CLIENT_ID",
         "OIDC_CLIENT_SECRET",
         "SESSION_SECRET",
@@ -234,6 +236,14 @@ def check_compose() -> dict:
         "compose: the BFF must trust X-Forwarded-For only from Caddy's 172.31.0.2/32",
     )
     check(
+        web_env.get("DATABASE_URL_FILE") == "/run/secrets/forgelite_database_url",
+        "compose: the BFF must receive its PostgreSQL session-store URL via DATABASE_URL_FILE",
+    )
+    check(
+        ((web.get("depends_on") or {}).get("db") or {}).get("condition") == "service_healthy",
+        "compose: the BFF must wait for a healthy database (session store)",
+    )
+    check(
         "proxy" not in ((services.get("forgejo") or {}).get("networks") or {}),
         "compose: Forgejo must not be on the Caddy<->BFF proxy network",
     )
@@ -242,7 +252,7 @@ def check_compose() -> dict:
         "compose: the runner must not be on the Caddy<->BFF proxy network",
     )
 
-    # Fail-closed secret preflight: all six secrets validated before anything
+    # Fail-closed secret preflight: all seven secrets validated before anything
     # exposed starts.
     preflight = services.get("secrets-preflight", {}) or {}
     preflight_secrets = service_secret_names(preflight)
@@ -253,10 +263,11 @@ def check_compose() -> dict:
             "forgejo_secret_key",
             "forgejo_jwt_secret",
             "forgelite_db_password",
+            "forgelite_database_url",
             "session_secret",
             "oidc_client_secret",
         },
-        "compose: secrets-preflight must receive all six secrets",
+        "compose: secrets-preflight must receive all seven secrets",
     )
     check(preflight.get("restart") == "no", "compose: secrets-preflight must be a one-shot service (restart: no)")
     check(preflight.get("network_mode") == "none", "compose: secrets-preflight needs no network (network_mode: none)")
@@ -371,17 +382,27 @@ def check_compose() -> dict:
         )
 
     check(
-        {"session_secret", "oidc_client_secret"} <= service_secret_names(web),
-        "compose: the BFF must receive session_secret and oidc_client_secret",
+        {"session_secret", "oidc_client_secret", "forgelite_database_url"} <= service_secret_names(web),
+        "compose: the BFF must receive session_secret, oidc_client_secret and forgelite_database_url",
     )
     check(
         {"postgres_password", "forgejo_secret_key", "forgejo_jwt_secret"}
         <= service_secret_names(forgejo),
         "compose: Forgejo must receive the database, SECRET_KEY and JWT secrets",
     )
+    db = services.get("db", {}) or {}
     check(
-        {"postgres_password", "forgelite_db_password"} <= service_secret_names(services.get("db", {}) or {}),
+        {"postgres_password", "forgelite_db_password"} <= service_secret_names(db),
         "compose: PostgreSQL must receive its superuser and BFF database secrets",
+    )
+    db_env = db.get("environment", {}) or {}
+    check(
+        db_env.get("FORGELITE_DB_PASSWORD_FILE") == "/run/secrets/forgelite_db_password",
+        "compose: PostgreSQL must receive the BFF database password for the first-boot init script",
+    )
+    check(
+        any("postgres/init" in str(volume) for volume in (db.get("volumes") or [])),
+        "compose: PostgreSQL must mount the first-boot init script that creates the BFF database/role",
     )
 
     top_secrets = compose.get("secrets", {}) or {}
@@ -390,6 +411,7 @@ def check_compose() -> dict:
         "forgejo_secret_key",
         "forgejo_jwt_secret",
         "forgelite_db_password",
+        "forgelite_database_url",
         "session_secret",
         "oidc_client_secret",
     ):
@@ -554,6 +576,12 @@ def check_scripts() -> None:
             )
             check(result.returncode == 0, f"{relative}: shell syntax error: {result.stderr.strip()}")
 
+    entrypoint_script = read("deploy/docker-entrypoint.sh")
+    check(
+        "file_env DATABASE_URL" in entrypoint_script,
+        "deploy/docker-entrypoint.sh: must map DATABASE_URL_FILE to DATABASE_URL",
+    )
+
     # Functional test of the fail-closed secret preflight (good and bad input).
     preflight = ROOT / "deploy/scripts/preflight-secrets.sh"
     if not preflight.is_file():
@@ -564,6 +592,7 @@ def check_scripts() -> None:
         "forgejo_secret_key": "a" * 32,
         "forgejo_jwt_secret": "A" * 20 + "-" + "b" * 11 + "_" + "c" * 10,  # 43 chars
         "forgelite_db_password": "correct-horse-battery-staple-2",
+        "forgelite_database_url": "postgres://forgelite_app:correct-horse-battery-staple-2@db:5432/forgelite",
         "session_secret": "correct-horse-battery-staple-3",
         "oidc_client_secret": "correct-horse-battery-staple-4",
     }
@@ -606,6 +635,18 @@ def check_scripts() -> None:
             run_preflight(tmp, overrides={"forgejo_jwt_secret": "not-valid-base64+/="}) != 0,
             "preflight-secrets.sh must reject a malformed Forgejo JWT secret",
         )
+        check(
+            run_preflight(tmp, overrides={"forgelite_database_url": "replace-with-postgres-url"}) != 0,
+            "preflight-secrets.sh must reject a placeholder BFF database URL",
+        )
+        check(
+            run_preflight(tmp, overrides={"forgelite_database_url": "mysql://forgelite_app:pw@db:3306/forgelite"}) != 0,
+            "preflight-secrets.sh must reject a non-PostgreSQL BFF database URL",
+        )
+        check(
+            run_preflight(tmp, overrides={"forgelite_database_url": "postgres://forgelite_app:pw@db:5432"}) != 0,
+            "preflight-secrets.sh must reject a BFF database URL without a database name",
+        )
 
 
 def check_docs() -> None:
@@ -647,6 +688,23 @@ def check_docs() -> None:
     # Digest pinning claims must allow (and validate) digests instead of banning them.
     check("digest" in readme.lower(), "README: must document digest pinning")
     check("@sha256:<digest>" in compose, "compose: must keep the replace-with-digest reminder for release pinning")
+    # Durable PostgreSQL session-store wiring must be documented consistently.
+    check("FORGELITE_DATABASE_URL" in readme, "README: must document FORGELITE_DATABASE_URL")
+    check(
+        "PostgreSQL" in readme and "durable" in readme,
+        "README: must describe PostgreSQL-backed durable sessions",
+    )
+    check("DATABASE_URL_FILE" in readme, "README: must document the DATABASE_URL_FILE secret mapping")
+    backup = read("docs/runbooks/backup-restore.md")
+    check(
+        "DATABASE_URL" in backup or "PostgreSQL-backed" in backup,
+        "backup runbook: must reflect the active PostgreSQL-backed BFF session store",
+    )
+    local_dev = read("docs/runbooks/local-dev.md")
+    check(
+        "DATABASE_URL" in local_dev and "in-memory" in local_dev,
+        "local-dev runbook: must describe the PostgreSQL store and the in-memory fallback",
+    )
 
 
 def main() -> int:

@@ -29,7 +29,8 @@ file_env() {
 # BFF auth/OAuth secrets.
 file_env SESSION_SECRET
 file_env OIDC_CLIENT_SECRET
-# Reserved for the BFF PostgreSQL store once it lands in @forgelite/api.
+# PostgreSQL session store. Compose always provides this via a secret; local
+# runs may omit it to use the BFF's in-memory fallback.
 file_env DATABASE_URL
 
 # Fail closed when the placeholders from .env.example were never replaced.
@@ -50,5 +51,24 @@ require_real_secret() {
 
 require_real_secret SESSION_SECRET
 require_real_secret OIDC_CLIENT_SECRET
+
+# DATABASE_URL is optional (in-memory fallback) but must be a real postgres URL
+# when set, and never the .env.example placeholder.
+if [ -n "${DATABASE_URL:-}" ]; then
+	case "$DATABASE_URL" in
+	postgres://*|postgresql://*)
+		;;
+	*)
+		echo "forgelite-entrypoint: DATABASE_URL must be a postgres:// or postgresql:// URL" >&2
+		exit 1
+		;;
+	esac
+	case "$DATABASE_URL" in
+	*replace-with-*)
+		echo "forgelite-entrypoint: DATABASE_URL still contains a replace-with-... placeholder; configure deploy/.env" >&2
+		exit 1
+		;;
+	esac
+fi
 
 exec "$@"

@@ -68,14 +68,16 @@ services:
       - forgejo_secret_key
       - forgejo_jwt_secret
       - forgelite_db_password
+      - forgelite_database_url
       - session_secret
       - oidc_client_secret
     volumes:
       - ./scripts/preflight-secrets.sh:/opt/forgejo/preflight-secrets.sh:ro
 
   # ---------------------------------------------------------------------------
-  # PostgreSQL 17 — Forgejo database (the BFF gets a separate database on the
-  # same server, created by the init script on first boot).
+  # PostgreSQL 17 — Forgejo database plus the ForgeLite BFF database used for
+  # durable server-side sessions (created by the init script on first boot; the
+  # BFF connects with DATABASE_URL from the forgelite_database_url secret).
   # ---------------------------------------------------------------------------
   db:
     image: postgres:17-alpine # replace tag with @sha256:<digest> for production
@@ -255,6 +257,8 @@ services:
         condition: service_completed_successfully
       forgejo-volume-init:
         condition: service_completed_successfully
+      db:
+        condition: service_healthy
       forgejo:
         condition: service_healthy
     environment:
@@ -268,10 +272,15 @@ services:
       PUBLIC_SSH_PORT: "${PUBLIC_SSH_PORT:-2222}"
       # OAuth application registered in Forgejo for ForgeLite.
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID in deploy/.env}
-      # Secret files are mapped to OIDC_CLIENT_SECRET / SESSION_SECRET by the
-      # image entrypoint (deploy/docker-entrypoint.sh) before the BFF starts.
+      # Secret files are mapped to OIDC_CLIENT_SECRET / SESSION_SECRET /
+      # DATABASE_URL by the image entrypoint (deploy/docker-entrypoint.sh)
+      # before the BFF starts.
       OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
       SESSION_SECRET_FILE: /run/secrets/session_secret
+      # PostgreSQL session store. When set, the BFF persists server-side
+      # sessions in the BFF database; otherwise (local dev only) it falls back
+      # to in-memory sessions and everyone is logged out on restart.
+      DATABASE_URL_FILE: /run/secrets/forgelite_database_url
       OIDC_REDIRECT_URI: https://${APP_HOST:?set APP_HOST in deploy/.env}/auth/callback
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       # Global authenticated /api read limiter (per session login, request.ip
@@ -287,6 +296,7 @@ services:
     secrets:
       - session_secret
       - oidc_client_secret
+      - forgelite_database_url
     networks:
       # Only Caddy can reach the BFF, over the isolated proxy network.
       proxy: {}
@@ -402,6 +412,9 @@ secrets:
     environment: FORGEJO_JWT_SECRET
   forgelite_db_password:
     environment: FORGELITE_DB_PASSWORD
+  # BFF session-store URL; contains the same password as forgelite_db_password.
+  forgelite_database_url:
+    environment: FORGELITE_DATABASE_URL
   session_secret:
     environment: SESSION_SECRET
   oidc_client_secret:

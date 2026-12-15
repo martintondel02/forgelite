@@ -15,7 +15,9 @@ Reference Docker Compose deployment for **profile 1 ("ForgeLite Box")** from
 - **ForgeLite web + BFF** — one image built from the repository root
   [`Dockerfile`](../Dockerfile); the Fastify BFF serves the React SPA from
   `WEB_DIST` and uses Forgejo's private reverse-proxy API authentication.
-- **PostgreSQL 17** — Forgejo database plus the reserved ForgeLite BFF database.
+- **PostgreSQL 17** — Forgejo database plus the ForgeLite BFF database, which
+  stores server-side sessions and BFF state when `FORGELITE_DATABASE_URL` is
+  configured (the default in this stack).
 - **Forgejo Runner** (optional, `runner` profile) — executes Actions jobs.
 
 Start by reading the security model below, then follow the quick start.
@@ -58,13 +60,17 @@ cp ../.env.example .env
 $EDITOR .env
 
 # 2. Generate real secrets and paste them into .env. Never commit .env.
-openssl rand -base64 24   # POSTGRES_PASSWORD, FORGELITE_DB_PASSWORD
+openssl rand -base64 24   # POSTGRES_PASSWORD
+# URL-safe so it can be embedded verbatim in FORGELITE_DATABASE_URL:
+openssl rand -base64 24 | tr '+/' '-_' | tr -d '='   # FORGELITE_DB_PASSWORD
 openssl rand -base64 48   # FORGEJO_SECRET_KEY, SESSION_SECRET
 # FORGEJO_JWT_SECRET must be unpadded URL-safe base64 of exactly 32 bytes;
 # Forgejo rejects other formats and would generate a conflicting key:
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
 # OIDC_CLIENT_SECRET is NOT generated here: copy it from the Forgejo OAuth
 # application you create in step 2.2.
+# Then build the BFF database URL with the SAME FORGELITE_DB_PASSWORD:
+#   FORGELITE_DATABASE_URL=postgres://forgelite_app:<that-password>@db:5432/forgelite
 
 # 3. Validate the rendered configuration (no daemon contact needed for config).
 docker compose config -q
@@ -191,11 +197,19 @@ mounted into the BFF either: it is reserved for a future blame/index worker
   (`FORGEJO__database__PASSWD_URI=file:/run/secrets/…`,
   `FORGEJO__security__SECRET_KEY_URI`, `FORGEJO__oauth2__JWT_SECRET_URI`), and
   `deploy/docker-entrypoint.sh` maps `SESSION_SECRET_FILE` /
-  `OIDC_CLIENT_SECRET_FILE` to the environment names the BFF expects.
-- `secrets-preflight` validates **all six** secrets (non-empty, not
-  `replace-with-*`, correct JWT encoding) before `db`/`forgejo`/`web`/`caddy`
-  start. `deploy/docker-entrypoint.sh` additionally fails closed on the two BFF
-  secrets while a secret still begins with `replace-with-`.
+  `OIDC_CLIENT_SECRET_FILE` / `DATABASE_URL_FILE` to the environment names the
+  BFF expects (`DATABASE_URL` carries the PostgreSQL session-store URL).
+- `secrets-preflight` validates **all seven** secrets (non-empty, not
+  `replace-with-*`, correct JWT encoding, and a `postgres://` BFF database URL)
+  before `db`/`forgejo`/`web`/`caddy` start. `deploy/docker-entrypoint.sh`
+  additionally fails closed on the BFF secrets (including `DATABASE_URL`) while
+  a secret still begins with `replace-with-`.
+- `FORGELITE_DATABASE_URL` is the BFF PostgreSQL session-store URL
+  (`postgres://forgelite_app:<FORGELITE_DB_PASSWORD>@db:5432/forgelite`). It must
+  use the **same password** as `FORGELITE_DB_PASSWORD`, because the first-boot
+  init script creates that role with that secret. Generate the password
+  URL-safe (no `+`, `/`, `=`) so it can be embedded unchanged, or percent-encode
+  it. Delete the URL from `.env` only for a local in-memory fallback.
 - `FORGEJO_JWT_SECRET` must be unpadded URL-safe base64 of exactly 32 bytes
   (`openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`); other encodings make
   Forgejo generate its own `JWT_SECRET`, which then conflicts with
@@ -205,6 +219,16 @@ mounted into the BFF either: it is reserved for a future blame/index worker
 - For production hardening, switch the top-level `secrets` sources to your
   secret manager (for example `file:` over root-owned files or an external
   secret provider) instead of environment-backed Compose secrets.
+
+### Session storage
+
+With `FORGELITE_DATABASE_URL` set (the Compose default), the BFF persists
+server-side sessions in the `forgelite` PostgreSQL database, so they survive
+BFF restarts and redeploys and are covered by the PostgreSQL backup. The BFF
+falls back to in-memory sessions only when `DATABASE_URL` is absent (local
+development); in that mode a restart logs every user out. `/api/ready` reports
+the session-store health and returns `503` if the configured store cannot be
+reached.
 
 ### Production build mode
 
@@ -222,7 +246,8 @@ the demo app, which is the expected development default.
   the BFF limiter is in-memory and per process (fine for the single-BFF profile;
   a Redis/Valkey-backed limiter is a later step).
 - No object storage/MinIO (LFS/attachments use the data volume).
-- No Valkey/Redis (single BFF instance; in-memory sessions today).
+- No Valkey/Redis: sessions are durable in PostgreSQL for the single-BFF
+  profile; a shared cache is only needed for multiple BFF replicas.
 - No Kubernetes/HA. Forgejo is a single writable instance; do not scale the
   `forgejo` service.
 
@@ -237,7 +262,7 @@ docker compose ps                     # service health
 docker compose logs -f --tail=200 web forgejo caddy
 docker compose restart web            # e.g. after rotating a BFF secret
 docker compose exec web node -e "fetch('http://127.0.0.1:8787/api/health').then(r=>r.text()).then(console.log)"
-docker compose run --rm secrets-preflight   # re-validate secrets after editing deploy/.env
+docker compose run --rm secrets-preflight   # re-validate all seven secrets (incl. FORGELITE_DATABASE_URL) after editing deploy/.env
 ```
 
 ### Health endpoints (BFF)
@@ -245,7 +270,7 @@ docker compose run --rm secrets-preflight   # re-validate secrets after editing 
 | Path | Meaning |
 | --- | --- |
 | `/api/health` | liveness; 200 while the process serves, returns the **last cached** upstream snapshot and never awaits a Forgejo probe |
-| `/api/ready` | BFF process + its session store only (in-memory store today, always ok; a future Postgres store can return 503). Never depends on Forgejo |
+| `/api/ready` | BFF process + its session store only. With `DATABASE_URL` configured this is the PostgreSQL store and can return `503` when it is unreachable; without it the in-memory fallback is always ok. Never depends on Forgejo |
 | `/api/health/upstream` | real Forgejo probe for dashboards/degraded UI; never used for load-balancer decisions |
 
 ### Verify the trust boundary

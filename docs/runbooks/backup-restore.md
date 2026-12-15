@@ -32,7 +32,7 @@ day with repository archives from another.
 | Forgejo database | PostgreSQL database `POSTGRES_DB` (service `db`) | Users, repos, issues, PRs, reviews, permissions, OAuth apps, Actions metadata |
 | Forgejo repository data | volume `forgelite-forgejo-repositories` (`/repositories`) | Bare Git repositories (all code, branches, tags) |
 | Forgejo config and local storage | volume `forgelite-forgejo-data` (`/var/lib/gitea`) | `custom/conf/app.ini` (**SECRET_KEY**, DB password, `INTERNAL_TOKEN`), LFS, attachments, avatars, queues, indexers, SSH host keys |
-| ForgeLite BFF database | PostgreSQL database `FORGELITE_DB_NAME` (reserved until the BFF store lands) | Sessions can be lost, but preferences, webhook history and metadata matter |
+| ForgeLite BFF database | PostgreSQL database `FORGELITE_DB_NAME`, created by the first-boot init script; active when `FORGELITE_DATABASE_URL` is set | Server-side sessions and BFF state (`SESSION_SECRET` is required to validate existing session cookies) |
 | Deployment secrets and config | `deploy/.env`, `deploy/Caddyfile`, `deploy/compose.yaml` | Without `.env` and Forgejo's `SECRET_KEY`, encrypted data cannot be recovered |
 | TLS material (optional) | volumes `forgelite-caddy-data`, `forgelite-caddy-config` | Certificates can be re-issued, but backing them up avoids ACME rate limits |
 | Runner state (optional) | volume `forgelite-runner-data` | Runner registration/config; re-register if lost |
@@ -198,19 +198,25 @@ checkout (`cp "$RESTORE/.env" .env`, then recreate the affected services).
    (`ssh://git@GIT_HOST:PUBLIC_SSH_PORT/<owner>/<repo>.git`).
 5. Spot-check LFS objects and Actions artifacts if the instance uses them.
 6. Re-run the trust-boundary checks from [`deploy/README.md`](../../deploy/README.md#verify-the-trust-boundary).
-7. Forgejo admin maintenance after a restore:
+7. With the PostgreSQL session store configured, restart `web` and confirm an
+   already signed-in browser session survives (and `/api/ready` returns 200).
+   If it returns 503, the BFF cannot reach the `forgelite` database.
+8. Forgejo admin maintenance after a restore:
    - run the "Update the `.ssh/authorized_keys` file with Forgejo SSH keys" cron;
    - run the "Update the `.ssh/authorized_principals` file with Forgejo SSH principals" cron;
    - rebuild the issue indexer if it was not restored.
-8. Record the drill result and the achieved restore time in the operations log.
+9. Record the drill result and the achieved restore time in the operations log.
 
 ---
 
 ## 5. Notes and failure modes
 
-- **Sessions:** the current BFF session store is in-memory (PostgreSQL store is a
-  marked TODO), so all users must sign in again after a restart/restore. That is
-  acceptable per spec §6.4 ("sessions can be lost").
+- **Sessions:** with `FORGELITE_DATABASE_URL` configured (the Compose default)
+  sessions are stored in the `forgelite` PostgreSQL database and are included in
+  the database dump. Restore the BFF database and keep the same
+  `SESSION_SECRET` in `deploy/.env`, or the restored session cookies cannot be
+  validated. Without `DATABASE_URL` the BFF uses the in-memory dev fallback and
+  a restart signs every user out.
 - **Mismatched restore:** restoring only the database but not the repository
   volume (or vice versa) produces missing or stale repositories. Always restore
   the database and both Forgejo volumes from the same timestamp.

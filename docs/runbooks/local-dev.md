@@ -178,6 +178,10 @@ export SESSION_SECRET=replace-with-openssl-rand-base64-48
 export COOKIE_SECURE=false
 export PUBLIC_GIT_URL=http://localhost:3000
 export PUBLIC_SSH_PORT=2222
+# Optional: PostgreSQL-backed sessions. Without DATABASE_URL the BFF uses its
+# in-memory store (a restart signs you out). The production Compose stack always
+# sets this via the forgelite_database_url secret.
+# export DATABASE_URL=postgres://forgelite_app:YOUR_PASSWORD@127.0.0.1:5432/forgelite
 EOF
 
 # The OAuth app must be registered with exactly this redirect URI
@@ -208,6 +212,14 @@ curl -sS -H 'X-WEBAUTH-USER: admin' http://127.0.0.1:3000/api/v1/user
 `__Host-` cookie prefix even in dev, plain HTTP cannot set that cookie: use
 `https://app.localhost` via a local Caddy with its internal CA (see
 `deploy/Caddyfile`) or a tunnel, and keep `COOKIE_SECURE=true`.
+
+**Session storage.** By default the BFF keeps server-side sessions in memory, so
+restarting it signs you out. Set `DATABASE_URL` to a local PostgreSQL database
+to use the durable Postgres store instead (the BFF owns its schema
+initialisation). If you want the same database/role the Compose stack creates,
+run `deploy/postgres/init/01-create-forgelite-db.sh` against your local server or
+create the role/database manually, then use that URL. `/api/ready` returns `503`
+when the configured session store cannot be reached.
 
 ---
 
