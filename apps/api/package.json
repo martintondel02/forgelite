@@ -1,0 +1,34 @@
+{
+  "name": "@forgelite/api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "ForgeLite BFF — Fastify 5 API gateway with OIDC id_token sessions and a Forgejo reverse-proxy client",
+  "exports": {
+    ".": "./dist/server.js"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/static": "^11.0.0",
+    "@forgelite/shared": "*",
+    "fastify": "^5.12.9",
+    "jose": "^6.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

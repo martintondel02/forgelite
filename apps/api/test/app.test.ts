@@ -1,0 +1,787 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { buildApp } from '../src/app.js'
+import { InMemorySessionStore } from '../src/auth/sessions.js'
+import {
+  cookiesFromHeaders,
+  createFakeForgejo,
+  createTestSession,
+  jsonResponse,
+  readSetCookie,
+  sessionCookieHeader,
+  signIdToken,
+  testConfig,
+  TEST_CLIENT_ID,
+  type FakeRoute,
+} from './helpers.js'
+
+async function buildTestApp(
+  routes: FakeRoute[],
+  overrides: Record<string, string | undefined> = {},
+) {
+  const store = new InMemorySessionStore({ sweepIntervalMs: 0 })
+  const config = testConfig(overrides)
+  const fake = createFakeForgejo(routes)
+  const app = await buildApp({
+    config,
+    deps: { sessionStore: store, forgejoFetch: fake.fetchImpl, oidcFetch: fake.fetchImpl },
+    logger: false,
+  })
+  return { app, config, store, fake }
+}
+
+const repoFixture = {
+  id: 11,
+  owner: { login: 'acme', avatar_url: 'https://git.example.test/avatars/acme' },
+  name: 'proj',
+  full_name: 'acme/proj',
+  description: 'A project',
+  private: false,
+  empty: false,
+  default_branch: 'main',
+  html_url: 'https://git.example.test/acme/proj',
+  updated_at: '2026-12-15T00:00:00Z',
+}
+
+const commitFixture = {
+  sha: 'abcdef1234567890abcdef1234567890abcdef12',
+  commit: {
+    message: 'Refactor transport\n\nBody text',
+    author: { name: 'Bob', email: 'bob@example.test', date: '2026-12-14T09:00:00Z' },
+  },
+  author: { login: 'bob', full_name: 'Bob Example', avatar_url: 'https://git.example.test/a/bob' },
+}
+
+const issueActivityFixture = {
+  id: 3,
+  number: 3,
+  title: 'Fix sync bug',
+  html_url: 'https://git.example.test/acme/proj/issues/3',
+  state: 'open',
+  user: { login: 'bob', full_name: 'Bob Example', avatar_url: '' },
+  created_at: '2026-12-14T10:00:00Z',
+  updated_at: '2026-12-14T10:00:00Z',
+}
+
+const pullActivityFixture = {
+  id: 4,
+  number: 4,
+  title: 'Add QUIC transport',
+  pull_request: { merged: false, merged_at: null },
+  repository: { full_name: 'acme/proj' },
+  user: { login: 'bob', full_name: 'Bob Example', avatar_url: '' },
+  updated_at: '2026-12-14T11:00:00Z',
+}
+
+const runFixture = {
+  id: 9,
+  display_title: 'CI',
+  status: 'running',
+  event: 'push',
+  run_started_at: '2026-12-14T08:00:00Z',
+  trigger_user: { login: 'bob', full_name: 'Bob Example', avatar_url: '' },
+}
+
+const notificationFixtures = [
+  {
+    id: 21,
+    unread: true,
+    pinned: false,
+    subject: {
+      title: 'Fix sync bug',
+      url: 'https://git.example.test/acme/proj/issues/3',
+      type: 'Issue',
+    },
+    repository: {
+      id: 11,
+      name: 'proj',
+      full_name: 'acme/proj',
+      owner: { login: 'acme' },
+      html_url: 'https://git.example.test/acme/proj',
+    },
+    updated_at: '2026-12-14T10:00:00Z',
+  },
+]
+
+describe('health and readiness', () => {
+  it('keeps the BFF ready when Forgejo is reachable', async () => {
+    const healthy = await buildTestApp([
+      {
+        method: 'GET',
+        path: '/api/v1/version',
+        respond: () => jsonResponse({ version: '17.0.3' }),
+      },
+    ])
+    const health = await healthy.app.inject({ method: 'GET', url: '/api/health' })
+    expect(health.statusCode).toBe(200)
+    expect(health.json()).toMatchObject({ ok: true, service: 'forgelite-api', upstream: 'ok' })
+    expect(health.headers['x-frame-options']).toBe('DENY')
+    expect(health.headers['content-security-policy']).toContain("frame-ancestors 'none'")
+
+    const ready = await healthy.app.inject({ method: 'GET', url: '/api/ready' })
+    expect(ready.statusCode).toBe(200)
+    expect(ready.json()).toEqual({ ready: true, checks: { bff: 'ok', sessionStore: 'ok' } })
+
+    const upstream = await healthy.app.inject({ method: 'GET', url: '/api/health/upstream' })
+    expect(upstream.statusCode).toBe(200)
+    expect(upstream.json()).toMatchObject({ upstream: 'ok', forgejoVersion: '17.0.3' })
+    expect(upstream.json().checkedAt).toMatch(/Z$/)
+    await healthy.app.close()
+  })
+
+  it('stays ready when Forgejo is degraded or unreachable (readiness is BFF-only)', async () => {
+    const degraded = await buildTestApp([
+      {
+        method: 'GET',
+        path: '/api/v1/version',
+        respond: () => jsonResponse({ message: 'boom' }, { status: 503 }),
+      },
+    ])
+    const unhealthy = await degraded.app.inject({ method: 'GET', url: '/api/health' })
+    expect(unhealthy.statusCode).toBe(200)
+    expect(unhealthy.json()).toMatchObject({ ok: true, upstream: 'degraded' })
+    const degradedUpstream = await degraded.app.inject({ method: 'GET', url: '/api/health/upstream' })
+    expect(degradedUpstream.statusCode).toBe(200)
+    expect(degradedUpstream.json()).toMatchObject({ upstream: 'degraded', forgejoVersion: null })
+    const ready = await degraded.app.inject({ method: 'GET', url: '/api/ready' })
+    expect(ready.statusCode).toBe(200)
+    expect(ready.json()).toEqual({ ready: true, checks: { bff: 'ok', sessionStore: 'ok' } })
+    await degraded.app.close()
+
+    const unreachableFetch = (async () => {
+      throw new TypeError('connection refused')
+    }) as unknown as typeof fetch
+    const orphan = await buildApp({
+      config: testConfig(),
+      deps: { forgejoFetch: unreachableFetch, oidcFetch: unreachableFetch },
+      logger: false,
+    })
+    const down = await orphan.inject({ method: 'GET', url: '/api/health' })
+    expect(down.statusCode).toBe(200)
+    expect(down.json()).toMatchObject({ ok: true, upstream: 'unavailable' })
+    const downUpstream = await orphan.inject({ method: 'GET', url: '/api/health/upstream' })
+    expect(downUpstream.statusCode).toBe(200)
+    expect(downUpstream.json()).toMatchObject({ upstream: 'unavailable' })
+    const downReady = await orphan.inject({ method: 'GET', url: '/api/ready' })
+    expect(downReady.statusCode).toBe(200)
+    expect(downReady.json()).toMatchObject({ ready: true })
+    await orphan.close()
+  })
+})
+
+describe('session and config', () => {
+  it('returns the unauthenticated session and public configuration', async () => {
+    const { app } = await buildTestApp([])
+    const session = await app.inject({ method: 'GET', url: '/api/session' })
+    expect(session.statusCode).toBe(200)
+    expect(session.json()).toEqual({
+      authenticated: false,
+      instance: {
+        forgejoVersion: 'unknown',
+        publicGitUrl: 'https://git.example.test',
+        publicSshPort: 2222,
+      },
+    })
+
+    const config = await app.inject({ method: 'GET', url: '/api/config' })
+    expect(config.statusCode).toBe(200)
+    expect(config.json()).toMatchObject({
+      appName: 'ForgeLite',
+      publicGitUrl: 'https://git.example.test',
+      publicSshPort: 2222,
+      forgejoPublicUrl: 'https://git.example.test',
+      features: { oidcLogin: true, reverseProxyAuth: true },
+    })
+    await app.close()
+  })
+
+  it('returns the authenticated user and CSRF token for a session cookie', async () => {
+    const { app, config, store } = await buildTestApp([])
+    const session = await createTestSession(config, store, { isAdmin: true })
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(response.statusCode).toBe(200)
+    const body = response.json()
+    expect(body.authenticated).toBe(true)
+    expect(body.user).toEqual({
+      login: 'alice',
+      name: 'Alice Example',
+      email: 'alice@example.test',
+      avatarUrl: 'https://git.example.test/avatars/alice',
+      isAdmin: true,
+    })
+    expect(body.csrfToken).toBe(session.csrfToken)
+    expect(response.headers['cache-control']).toBe('no-store')
+    await app.close()
+  })
+})
+
+describe('dashboard aggregation', () => {
+  it('aggregates real Forgejo counts and recent activity as the session user', async () => {
+    const routes: FakeRoute[] = [
+      {
+        method: 'GET',
+        path: (url) =>
+          url.pathname === '/api/v1/user/repos' && url.searchParams.get('limit') === '1',
+        respond: () => jsonResponse([], { headers: { 'x-total-count': '7' } }),
+      },
+      {
+        method: 'GET',
+        path: (url) =>
+          url.pathname === '/api/v1/user/repos' && url.searchParams.get('limit') === '5',
+        respond: () => jsonResponse([repoFixture]),
+      },
+      {
+        method: 'GET',
+        path: (url) =>
+          url.pathname === '/api/v1/repos/issues/search' && url.searchParams.get('type') === 'issues',
+        respond: () => jsonResponse([], { headers: { 'x-total-count': '5' } }),
+      },
+      {
+        method: 'GET',
+        path: (url) =>
+          url.pathname === '/api/v1/repos/issues/search' && url.searchParams.get('type') === 'pulls',
+        respond: () => jsonResponse([], { headers: { 'x-total-count': '2' } }),
+      },
+      {
+        method: 'GET',
+        path: (url) => url.pathname === '/api/v1/repos/issues/search',
+        respond: () => jsonResponse([issueActivityFixture, pullActivityFixture]),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/actions/runs',
+        respond: () => jsonResponse([runFixture, { ...runFixture, id: 10, status: 'success', conclusion: 'success' }]),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/commits',
+        respond: () => jsonResponse([commitFixture]),
+      },
+    ]
+
+    const { app, config, store, fake } = await buildTestApp(routes)
+    const session = await createTestSession(config, store)
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/dashboard',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+
+    expect(response.statusCode).toBe(200)
+    const body = response.json()
+    expect(body.stats).toEqual({ openIssues: 5, openPulls: 2, activeRuns: 1, repositories: 7 })
+    expect(body.generatedAt).toMatch(/Z$/)
+    expect(body.activity).toHaveLength(5)
+    expect(body.activity[0]).toMatchObject({ kind: 'pull', repo: 'acme/proj', href: '/repos/acme/proj/pull/4' })
+    expect(body.activity.map((item: { kind: string }) => item.kind).sort()).toEqual([
+      'commit',
+      'issue',
+      'pull',
+      'run',
+      'run',
+    ])
+    const commitItem = body.activity.find((item: { kind: string }) => item.kind === 'commit')
+    expect(commitItem).toMatchObject({
+      title: 'Refactor transport',
+      href: '/repos/acme/proj/commit/abcdef1234567890abcdef1234567890abcdef12',
+    })
+    const runItem = body.activity.find((item: { kind: string }) => item.kind === 'run')
+    expect(runItem).toMatchObject({ detail: 'push · running', href: '/repos/acme/proj/actions/runs/9' })
+
+    // Every upstream call must carry only the session-derived identity header.
+    for (const call of fake.calls) {
+      expect(call.headers['x-webauth-user']).toBe('alice')
+      expect(call.headers.authorization).toBeUndefined()
+      expect(call.headers.cookie).toBeUndefined()
+    }
+    expect(fake.calls.some((call) => call.url.pathname === '/api/v1/version')).toBe(false)
+
+    // Second hit is cached: no additional upstream calls within the TTL.
+    const callCount = fake.calls.length
+    const cached = await app.inject({
+      method: 'GET',
+      url: '/api/dashboard',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(cached.statusCode).toBe(200)
+    expect(fake.calls.length).toBe(callCount)
+    await app.close()
+  })
+
+  it('rejects unauthenticated dashboard requests with the contract error body', async () => {
+    const { app } = await buildTestApp([])
+    const response = await app.inject({ method: 'GET', url: '/api/dashboard' })
+    expect(response.statusCode).toBe(401)
+    expect(response.json()).toEqual({
+      error: { code: 'unauthenticated', message: 'Sign in to continue.' },
+    })
+    await app.close()
+  })
+})
+
+describe('repository routes', () => {
+  it('maps repo overview with config-derived clone URLs', async () => {
+    const { app, config, store, fake } = await buildTestApp([
+      { method: 'GET', path: '/api/v1/repos/acme/proj', respond: () => jsonResponse(repoFixture) },
+      {
+        method: 'GET',
+        path: '/api/v1/orgs/acme',
+        respond: () => jsonResponse({ message: 'not found' }, { status: 404 }),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/branches',
+        respond: () =>
+          jsonResponse([
+            { name: 'main', commit: { id: 'sha-main', timestamp: '2026-12-14T00:00:00Z' }, protected: true },
+          ]),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/tags',
+        respond: () =>
+          jsonResponse([{ name: 'v1.0.0', commit: { sha: 'sha-tag', created: '2026-12-01T00:00:00Z' } }]),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/commits',
+        respond: () => jsonResponse([commitFixture]),
+      },
+    ])
+    const session = await createTestSession(config, store)
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/repos/acme/proj/overview',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+
+    expect(response.statusCode).toBe(200)
+    const body = response.json()
+    expect(body.repo).toMatchObject({
+      id: 11,
+      fullName: 'acme/proj',
+      defaultBranch: 'main',
+      private: false,
+      empty: false,
+      owner: { login: 'acme', type: 'user' },
+      cloneUrl: 'https://git.example.test/acme/proj.git',
+      sshUrl: 'ssh://git@git.example.test:2222/acme/proj.git',
+    })
+    expect(body.defaultBranch).toBe('main')
+    expect(body.branches).toEqual([
+      { name: 'main', sha: 'sha-main', isProtected: true, updatedAt: '2026-12-14T00:00:00Z' },
+    ])
+    expect(body.tags).toEqual([{ name: 'v1.0.0', sha: 'sha-tag', createdAt: '2026-12-01T00:00:00Z' }])
+    expect(body.latestCommit).toMatchObject({
+      sha: commitFixture.sha,
+      shortSha: 'abcdef1',
+      message: 'Refactor transport',
+      href: '/repos/acme/proj/commit/abcdef1234567890abcdef1234567890abcdef12',
+    })
+    expect(fake.calls.every((call) => call.headers['x-webauth-user'] === 'alice')).toBe(true)
+    await app.close()
+  })
+
+  it('lists directory entries with directories first', async () => {
+    const { app, config, store } = await buildTestApp([
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/commits',
+        respond: () => jsonResponse([commitFixture]),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/contents/src',
+        respond: () =>
+          jsonResponse([
+            { name: 'app.ts', path: 'src/app.ts', type: 'file', size: 120, sha: 'sha-file' },
+            { name: 'components', path: 'src/components', type: 'dir', size: 0, sha: 'sha-dir' },
+          ]),
+      },
+    ])
+    const session = await createTestSession(config, store)
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/repos/acme/proj/tree?ref=main&path=src',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(response.statusCode).toBe(200)
+    const body = response.json()
+    expect(body.ref).toBe('main')
+    expect(body.commitSha).toBe(commitFixture.sha)
+    expect(body.path).toBe('src')
+    expect(body.entries.map((entry: { type: string; name: string }) => entry)).toEqual([
+      { name: 'components', path: 'src/components', type: 'dir', size: null, sha: 'sha-dir' },
+      { name: 'app.ts', path: 'src/app.ts', type: 'file', size: 120, sha: 'sha-file' },
+    ])
+    await app.close()
+  })
+
+  it('decodes file content, detects language and marks binary files', async () => {
+    const { app, config, store } = await buildTestApp([
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/commits',
+        respond: () => jsonResponse([commitFixture]),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/contents/README.md',
+        respond: () =>
+          jsonResponse({
+            name: 'README.md',
+            path: 'README.md',
+            type: 'file',
+            size: 8,
+            sha: 'sha-readme',
+            encoding: 'base64',
+            content: Buffer.from('# Hello\n').toString('base64'),
+          }),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/contents/assets/logo.png',
+        respond: () =>
+          jsonResponse({
+            name: 'logo.png',
+            path: 'assets/logo.png',
+            type: 'file',
+            size: 5,
+            sha: 'sha-png',
+            encoding: 'base64',
+            content: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00]).toString('base64'),
+          }),
+      },
+    ])
+    const session = await createTestSession(config, store)
+
+    const text = await app.inject({
+      method: 'GET',
+      url: '/api/repos/acme/proj/file?ref=main&path=README.md',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(text.statusCode).toBe(200)
+    expect(text.json()).toMatchObject({
+      ref: 'main',
+      commitSha: commitFixture.sha,
+      path: 'README.md',
+      name: 'README.md',
+      language: 'Markdown',
+      binary: false,
+      truncated: false,
+      content: '# Hello\n',
+      rawUrl: '/api/repos/acme/proj/raw?ref=main&path=README.md',
+    })
+
+    const binary = await app.inject({
+      method: 'GET',
+      url: '/api/repos/acme/proj/file?ref=main&path=assets/logo.png',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(binary.statusCode).toBe(200)
+    expect(binary.json()).toMatchObject({ binary: true, content: null })
+    await app.close()
+  })
+
+  it('proxies raw file bytes with safe headers', async () => {
+    const { app, config, store } = await buildTestApp([
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/commits',
+        respond: () => jsonResponse([commitFixture]),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repos/acme/proj/raw/README.md',
+        respond: () =>
+          new Response('raw file text', {
+            status: 200,
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+          }),
+      },
+    ])
+    const session = await createTestSession(config, store)
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/repos/acme/proj/raw?ref=main&path=README.md',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(response.statusCode).toBe(200)
+    expect(response.body).toBe('raw file text')
+    expect(response.headers['content-type']).toBe('text/plain; charset=utf-8')
+    expect(response.headers['x-content-type-options']).toBe('nosniff')
+    expect(response.headers['content-disposition']).toBe('inline; filename="README.md"')
+    await app.close()
+  })
+
+  it('rejects traversal-shaped paths before calling Forgejo', async () => {
+    const { app, config, store, fake } = await buildTestApp([])
+    const session = await createTestSession(config, store)
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/repos/acme/proj/file?ref=main&path=src%2F..%2F..%2Fetc%2Fpasswd',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(response.statusCode).toBe(400)
+    expect(response.json()).toMatchObject({ error: { code: 'invalid_path' } })
+    expect(fake.calls).toHaveLength(0)
+    await app.close()
+  })
+})
+
+describe('notifications', () => {
+  it('maps the notification inbox and unread count', async () => {
+    const { app, config, store, fake } = await buildTestApp([
+      {
+        method: 'GET',
+        path: '/api/v1/notifications',
+        respond: () => jsonResponse(notificationFixtures),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/notifications/new',
+        respond: () => jsonResponse({ new: 2 }),
+      },
+    ])
+    const session = await createTestSession(config, store)
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      unreadCount: 2,
+      items: [
+        {
+          id: '21',
+          unread: true,
+          title: 'Fix sync bug',
+          subjectType: 'Issue',
+          repoFullName: 'acme/proj',
+          href: '/acme/proj/issues/3',
+        },
+      ],
+    })
+    expect(fake.calls.every((call) => call.headers['x-webauth-user'] === 'alice')).toBe(true)
+    await app.close()
+  })
+})
+
+describe('auth routes', () => {
+  const oidcDiscoveryRoute: FakeRoute = {
+    method: 'GET',
+    path: '/.well-known/openid-configuration',
+    respond: () => jsonResponse({ message: 'not found' }, { status: 404 }),
+  }
+
+  it('runs the full id_token login flow and issues a server-side session', async () => {
+    let expectedNonce = ''
+    const { app, store, fake } = await buildTestApp([
+      oidcDiscoveryRoute,
+      {
+        method: 'POST',
+        path: '/login/oauth/access_token',
+        respond: async () =>
+          jsonResponse({
+            access_token: 'SECRET-ACCESS-TOKEN',
+            refresh_token: 'SECRET-REFRESH-TOKEN',
+            token_type: 'bearer',
+            id_token: await signIdToken({ nonce: expectedNonce }),
+          }),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/user',
+        respond: () =>
+          jsonResponse({
+            id: 42,
+            login: 'alice',
+            full_name: 'Alice Example',
+            email: 'alice@example.test',
+            avatar_url: 'https://git.example.test/avatars/alice',
+            is_admin: false,
+          }),
+      },
+    ])
+
+    const login = await app.inject({
+      method: 'GET',
+      url: '/auth/login?returnTo=%2Frepos%2Facme%2Fproj%3Ftab%3Dcode',
+    })
+    expect(login.statusCode).toBe(302)
+    const location = new URL(String(login.headers.location))
+    expect(location.origin + location.pathname).toBe('https://git.example.test/login/oauth/authorize')
+    expect(location.searchParams.get('client_id')).toBe(TEST_CLIENT_ID)
+    expect(location.searchParams.get('code_challenge_method')).toBe('S256')
+    expectedNonce = location.searchParams.get('nonce') ?? ''
+    const state = location.searchParams.get('state') ?? ''
+    expect(expectedNonce.length).toBeGreaterThan(20)
+    expect(state.length).toBeGreaterThan(20)
+
+    const flowCookies = cookiesFromHeaders(login.headers)
+    const flowCookie = readSetCookie(flowCookies, 'forgelite_oidc')
+    expect(flowCookie).not.toBeNull()
+    expect(flowCookies.join(';')).toContain('HttpOnly')
+    expect(flowCookies.join(';')).toContain('SameSite=Lax')
+
+    const callback = await app.inject({
+      method: 'GET',
+      url: `/auth/callback?code=the-code&state=${encodeURIComponent(state)}`,
+      headers: { cookie: flowCookie! },
+    })
+    expect(callback.statusCode).toBe(302)
+    expect(callback.headers.location).toBe('/repos/acme/proj?tab=code')
+    expect(JSON.stringify(callback.headers)).not.toContain('SECRET-ACCESS-TOKEN')
+    expect(JSON.stringify(callback.headers)).not.toContain('SECRET-REFRESH-TOKEN')
+
+    const sessionCookies = cookiesFromHeaders(callback.headers)
+    const sessionCookie = readSetCookie(sessionCookies, 'forgelite_session')
+    expect(sessionCookie).not.toBeNull()
+    expect(sessionCookies.join(';')).toContain('HttpOnly')
+    expect(store.size()).toBe(1)
+
+    const session = await app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { cookie: sessionCookie! },
+    })
+    expect(session.json()).toMatchObject({
+      authenticated: true,
+      user: { login: 'alice', name: 'Alice Example', isAdmin: false },
+    })
+
+    // Identity came from the reverse-proxy header, and the token exchange was
+    // a confidential server-to-server form post with PKCE.
+    const userCall = fake.calls.find((call) => call.url.pathname === '/api/v1/user')
+    expect(userCall?.headers['x-webauth-user']).toBe('alice')
+    expect(userCall?.headers.authorization).toBeUndefined()
+    const tokenCall = fake.calls.find((call) => call.url.pathname === '/login/oauth/access_token')
+    expect(tokenCall?.headers['content-type']).toBe('application/x-www-form-urlencoded')
+    const tokenForm = new URLSearchParams(tokenCall?.body ?? '')
+    expect(tokenForm.get('grant_type')).toBe('authorization_code')
+    expect(tokenForm.get('code')).toBe('the-code')
+    expect((tokenForm.get('code_verifier') ?? '').length).toBeGreaterThanOrEqual(43)
+    await app.close()
+  })
+
+  it('fails closed when the token endpoint returns no id_token', async () => {
+    const { app, store } = await buildTestApp([
+      oidcDiscoveryRoute,
+      {
+        method: 'POST',
+        path: '/login/oauth/access_token',
+        respond: () => jsonResponse({ access_token: 'SECRET-ACCESS-TOKEN' }),
+      },
+    ])
+    const login = await app.inject({ method: 'GET', url: '/auth/login' })
+    const location = new URL(String(login.headers.location))
+    const state = location.searchParams.get('state') ?? ''
+    const flowCookie = readSetCookie(cookiesFromHeaders(login.headers), 'forgelite_oidc')
+
+    const callback = await app.inject({
+      method: 'GET',
+      url: `/auth/callback?code=the-code&state=${encodeURIComponent(state)}`,
+      headers: { cookie: flowCookie! },
+    })
+    expect(callback.statusCode).toBe(302)
+    expect(callback.headers.location).toBe('/?auth_error=missing_id_token')
+    expect(readSetCookie(cookiesFromHeaders(callback.headers), 'forgelite_session')).toBeNull()
+    expect(store.size()).toBe(0)
+    await app.close()
+  })
+
+  it('rejects a callback with a mismatched state before exchanging the code', async () => {
+    const { app, store } = await buildTestApp([oidcDiscoveryRoute])
+    const login = await app.inject({ method: 'GET', url: '/auth/login' })
+    const flowCookie = readSetCookie(cookiesFromHeaders(login.headers), 'forgelite_oidc')
+
+    const callback = await app.inject({
+      method: 'GET',
+      url: '/auth/callback?code=the-code&state=wrong-state',
+      headers: { cookie: flowCookie! },
+    })
+    expect(callback.statusCode).toBe(302)
+    expect(callback.headers.location).toBe('/?auth_error=state_mismatch')
+    expect(store.size()).toBe(0)
+    await app.close()
+  })
+
+  it('logs out, destroys the session and rejects disallowed origins', async () => {
+    const { app, config, store } = await buildTestApp([])
+    const session = await createTestSession(config, store)
+
+    const evil = await app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { cookie: sessionCookieHeader(session), origin: 'https://evil.example' },
+    })
+    expect(evil.statusCode).toBe(403)
+    expect(evil.json()).toMatchObject({ error: { code: 'origin_not_allowed' } })
+
+    const crossSite = await app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: {
+        cookie: sessionCookieHeader(session),
+        origin: config.appOrigin,
+        'sec-fetch-site': 'cross-site',
+      },
+    })
+    expect(crossSite.statusCode).toBe(403)
+
+    const logout = await app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      headers: { cookie: sessionCookieHeader(session), origin: config.appOrigin },
+    })
+    expect(logout.statusCode).toBe(204)
+    expect(store.size()).toBe(0)
+
+    const after = await app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(after.json()).toMatchObject({ authenticated: false })
+    await app.close()
+  })
+})
+
+describe('SPA hosting', () => {
+  it('serves index.html for client routes and JSON errors for API routes', async () => {
+    const webDist = await mkdtemp(join(tmpdir(), 'forgelite-web-'))
+    await writeFile(
+      join(webDist, 'index.html'),
+      '<!doctype html><html><body><div id="root">forgelite-marker</div></body></html>',
+      'utf8',
+    )
+    const { app } = await buildTestApp([], { WEB_DIST: webDist })
+
+    const spaRoute = await app.inject({ method: 'GET', url: '/repos/acme/proj/tree/main' })
+    expect(spaRoute.statusCode).toBe(200)
+    expect(spaRoute.headers['content-type']).toContain('text/html')
+    expect(spaRoute.body).toContain('forgelite-marker')
+
+    const root = await app.inject({ method: 'GET', url: '/' })
+    expect(root.statusCode).toBe(200)
+    expect(root.body).toContain('forgelite-marker')
+
+    const apiMissing = await app.inject({ method: 'GET', url: '/api/does-not-exist' })
+    expect(apiMissing.statusCode).toBe(404)
+    expect(apiMissing.json()).toMatchObject({ error: { code: 'not_found' } })
+
+    const missingAsset = await app.inject({ method: 'GET', url: '/assets/missing-abc123.js' })
+    expect(missingAsset.statusCode).toBe(404)
+    expect(missingAsset.json()).toMatchObject({ error: { code: 'not_found' } })
+
+    await app.close()
+    await rm(webDist, { recursive: true, force: true })
+  })
+})

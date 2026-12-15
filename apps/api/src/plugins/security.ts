@@ -1,0 +1,106 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
+import type { Config } from '../config.js'
+import type { SessionManager } from '../auth/sessions.js'
+import { ApiError } from '../errors.js'
+import { getSession } from './session.js'
+
+/**
+ * Browser-facing hardening (spec 5.5, 6.5):
+ *  - security headers on every response;
+ *  - strict same-origin check for state-changing requests;
+ *  - CSRF token check for every mutating request that has a session;
+ *  - `Cache-Control: no-store` for API/auth responses.
+ */
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const CSRF_HEADER = 'x-csrf-token'
+
+/**
+ * Logout only destroys the caller's own session, so requiring a CSRF token
+ * would make the endpoint strictly worse for users (it can be triggered by a
+ * cross-site request at most as a nuisance) while adding failure modes for the
+ * SPA. It is still origin-checked below. Every other mutating route must pass
+ * the CSRF check.
+ */
+const CSRF_EXEMPT_PATHS = new Set(['/auth/logout', '/api/auth/logout'])
+
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "img-src 'self' data: https:",
+  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+].join('; ')
+
+export function registerSecurityHooks(
+  app: FastifyInstance,
+  config: Config,
+  sessions: SessionManager,
+): void {
+  app.addHook('onRequest', async (request: FastifyRequest) => {
+    if (SAFE_METHODS.has(request.method)) return
+
+    const origin = request.headers.origin
+    if (typeof origin === 'string' && origin.length > 0 && !config.allowedOrigins.includes(origin)) {
+      throw new ApiError(
+        403,
+        'origin_not_allowed',
+        'This request did not come from the ForgeLite app origin.',
+      )
+    }
+
+    // Sec-Fetch-Site is set by modern browsers and cannot be spoofed by page JS.
+    const fetchSite = request.headers['sec-fetch-site']
+    if (fetchSite === 'cross-site') {
+      throw new ApiError(403, 'origin_not_allowed', 'Cross-site requests are not allowed.')
+    }
+  })
+
+  app.addHook('preHandler', async (request: FastifyRequest) => {
+    if (SAFE_METHODS.has(request.method)) return
+    const pathname = (request.raw.url ?? request.url).split('?')[0] ?? ''
+    if (CSRF_EXEMPT_PATHS.has(pathname)) return
+
+    const session = getSession(request)
+    if (!session) {
+      throw new ApiError(401, 'unauthenticated', 'Sign in to continue.')
+    }
+    const token = request.headers[CSRF_HEADER]
+    if (!sessions.verifyCsrf(session, token)) {
+      throw new ApiError(
+        403,
+        'csrf_invalid',
+        'The CSRF token is missing or invalid. Reload the page and try again.',
+      )
+    }
+  })
+
+  app.addHook('onSend', async (request: FastifyRequest, reply: FastifyReply, payload) => {
+    applySecurityHeaders(config, request, reply)
+    return payload
+  })
+}
+
+function applySecurityHeaders(config: Config, request: FastifyRequest, reply: FastifyReply): void {
+  reply.header('x-content-type-options', 'nosniff')
+  reply.header('x-frame-options', 'DENY')
+  reply.header('referrer-policy', 'strict-origin-when-cross-origin')
+  reply.header(
+    'permissions-policy',
+    'accelerometer=(), camera=(), geolocation=(), microphone=(), payment=(), usb=()',
+  )
+  reply.header('cross-origin-opener-policy', 'same-origin')
+  reply.header('content-security-policy', CONTENT_SECURITY_POLICY)
+  if (config.cookieSecure) {
+    reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains')
+  }
+
+  const pathname = (request.raw.url ?? request.url).split('?')[0] ?? '/'
+  if (pathname.startsWith('/api') || pathname.startsWith('/auth')) {
+    reply.header('cache-control', 'no-store')
+  }
+}
