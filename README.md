@@ -35,7 +35,7 @@ Caddy ── app.example.com ──► ForgeLite web + BFF (Node)
 - **Forgejo is not forked.** It is pinned, upgraded independently, and never serves the primary UI.
 - The BFF authenticates users with Forgejo OIDC, uses only the verified `id_token` for identity, and calls Forgejo through a private trusted-proxy identity header.
 - No OAuth access token is used for API calls, stored in the browser, or written to logs.
-- Browser sessions are opaque, server-side, `HttpOnly` cookies. PATs are created and revealed once through the BFF, never persisted.
+- Browser sessions are opaque, server-side, `HttpOnly` cookies. OAuth access and refresh tokens are never used or stored. PAT management is a planned BFF surface; it is not wired in this foundation yet.
 - Deployment is a small, auditable Compose stack with a separate repository volume, private API network and rootless Forgejo image.
 
 Read the full rationale, API gap analysis, threat model and phased plan in the **[production specification](docs/FORGELITE_PRODUCTION_SPEC.md)**.

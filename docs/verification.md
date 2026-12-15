@@ -11,12 +11,12 @@ This page records what was actually exercised while building the foundation. It 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` (web, API, shared) | exit 0 |
-| `npm test` | 6 files / 85 tests passed |
+| `npm test` | 97 tests passed (91 API + 6 web) |
 | `npm run build` | web + API build successfully; demo SPA is the default local build |
 | `VITE_LIVE_API=true npm run build -w @forgelite/web` | live SPA builds; separate `LiveRoot-*.js` chunk |
-| `python3 deploy/scripts/validate-deployment.py` | 174 checks passed |
-| GitHub Actions CI (`main`) | success: typecheck, 85 tests, demo + live builds, deployment validator |
-| Podman production image build | success; live SPA assets (`index-Ds2jjBVc.js` and `LiveRoot-*.js`) |
+| `python3 deploy/scripts/validate-deployment.py` | 180 checks passed |
+| GitHub Actions CI (`main`) | success: typecheck, 97 tests, demo + live builds, production-image build/smoke, deployment validator |
+| Podman production image build | success; live SPA hashed bundle + separate `LiveRoot-*.js` chunk; scoped prod dependencies |
 | Container runtime smoke | user `node` (UID 1000), `/api/health` 200 with upstream unavailable, SPA 200, JSON 404 for unknown API paths |
 
 `docker compose config` and `caddy validate` were run by the infra workstream with the standalone Compose/Caddy binaries; Docker itself is not installed on this machine. Run both again on the deployment host.
