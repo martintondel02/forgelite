@@ -804,3 +804,56 @@ test('pr create failure prints redacted git stderr, logs failure and leaves stat
     'fail-topic',
   ])
 })
+
+test("only the active task's state is updated or cleared", async (t) => {
+  const bff = await startFakeBff({ token: TOKEN })
+  t.after(() => bff.close())
+  const dir = await makeTempDir('opengit-cli-active-state-')
+  t.after(() => removeDir(dir))
+  await initGitRepo(dir)
+  const env = serverEnv(bff, { OPENGIT_AGENT: 'State Agent' })
+
+  const start = await runCliInProcess(['task', 'start', '--title', 'Active task'], { cwd: dir, env })
+  assert.equal(start.code, 0, start.stderr)
+  const activeId = [...bff.tasks.keys()][0]
+  assert.ok(activeId !== undefined)
+  const initialState = await readState(dir, env)
+  assert.equal(initialState?.state.taskId, activeId)
+
+  const other = makeTask({
+    id: 'agt_bbbbbbbbbbbbbbbbbbbbbbbb',
+    title: 'Other task',
+    agent: 'State Agent',
+    repo: 'owner/repo',
+  })
+  bff.tasks.set(other.id, other)
+
+  const updateOther = await runCliInProcess(
+    ['task', 'update', '--task', other.id, '--pr', '4', '--summary', 'Other summary'],
+    { cwd: dir, env },
+  )
+  assert.equal(updateOther.code, 0, updateOther.stderr)
+  const afterUpdate = await readState(dir, env)
+  assert.equal(afterUpdate?.state.taskId, activeId)
+  assert.equal(afterUpdate?.state.prNumber, undefined)
+  assert.equal(bff.tasks.get(other.id)?.prNumber, 4)
+
+  const doneOther = await runCliInProcess(
+    ['task', 'done', '--task', other.id, '--summary', 'Other done'],
+    { cwd: dir, env },
+  )
+  assert.equal(doneOther.code, 0, doneOther.stderr)
+  const afterDoneOther = await readState(dir, env)
+  assert.equal(afterDoneOther?.existed, true)
+  assert.equal(afterDoneOther?.state.taskId, activeId)
+  assert.equal(bff.tasks.get(other.id)?.status, 'completed')
+
+  const doneActive = await runCliInProcess(['task', 'done', '--summary', 'Active done'], {
+    cwd: dir,
+    env,
+  })
+  assert.equal(doneActive.code, 0, doneActive.stderr)
+  const afterDoneActive = await readState(dir, env)
+  assert.equal(afterDoneActive?.existed, false)
+  assert.equal(bff.tasks.get(activeId)?.status, 'completed')
+})

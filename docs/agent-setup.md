@@ -195,9 +195,12 @@ stores that reset on restart.
   a positive cache for up to 60 seconds; they grant no code access.
 - The agent only talks to the public Git host for Git/AGit and to the OpenGit BFF
   for task/usage reporting. The Forgejo API remains private.
-- Usage records stay in your instance; nothing is sent to a third party. Only
-  CLI commands are recorded — raw shell/git commands and raw fallback calls are
-  not visible (task reports from the fallback still are).
+- Usage records stay in your instance; nothing is sent to a third party. The
+  CLI reports only its own invocations — raw shell/git commands and raw fallback
+  calls are not visible (task reports from the fallback still are). The
+  `/api/agent/commands` endpoint accepts self-reported records from any valid
+  token, so usage (including the agent name) is an audit aid, not tamper-proof
+  evidence.
 - The CLI command log does not grant permissions; every Forgejo operation still
   runs as the token owner and is re-checked by Forgejo.
 
@@ -213,7 +216,7 @@ stores that reset on restart.
 | `pr create` says a PR already exists | Add `--force` (AGit `force-push=true` only; it never force-pushes git) or use a new `--topic`. |
 | PR description is one line only | AGit supports a single-line description. `opengit pr create` base64-encodes multiline descriptions automatically. |
 | Activity is empty | The agent did not call `task start` / the task API. Check the token and whether the prompt was followed. |
-| Usage is empty | The agent used the raw fallback instead of the CLI, or logging was disabled/rate-limited. Usage logs only CLI commands. |
+| Usage is empty | The agent used the raw fallback instead of the CLI, or logging was disabled/rate-limited. The CLI reports only its own commands; raw fallback calls are not logged. |
 | Task/usage rows disappear after restart | `DATABASE_URL` is not set, so the in-memory stores were used. Configure PostgreSQL for durable state. |
 | Pull request shows the wrong file count | Fixed in v0.7.0: Forgejo can report zero stats for AGit PRs; OpenGit derives stats from the diff when upstream says zero. |
 

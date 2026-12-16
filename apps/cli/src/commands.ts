@@ -392,14 +392,18 @@ async function handleTaskUpdate(ctx: CommandContext): Promise<number> {
   const api = requireApi(ctx)
   const resolution = await resolveTaskId(ctx, ctx.options.task)
   const { taskId, state } = resolution
+  // State belongs to the active task only. Updating some other task via
+  // --task/OPENGIT_TASK_ID must never rewrite the active task's id, PR or
+  // branch in .git/opengit/state.json.
+  const activeState = state !== null && state.state.taskId === taskId ? state : null
   const envRepo = usageRepoFromEnv(ctx)
   noteUsage(ctx, {
     taskId,
-    ...(envRepo !== undefined ? { repo: envRepo } : state?.state.repo !== undefined ? { repo: state.state.repo } : {}),
+    ...(envRepo !== undefined ? { repo: envRepo } : activeState?.state.repo !== undefined ? { repo: activeState.state.repo } : {}),
     ...(ctx.options.branch !== undefined
       ? { branch: ctx.options.branch }
-      : state?.state.branch !== undefined
-        ? { branch: state.state.branch }
+      : activeState?.state.branch !== undefined
+        ? { branch: activeState.state.branch }
         : {}),
   })
 
@@ -417,14 +421,14 @@ async function handleTaskUpdate(ctx: CommandContext): Promise<number> {
     ...(typeof task.branch === 'string' && task.branch.length > 0 ? { branch: task.branch } : {}),
   })
 
-  if (state !== null && (body.prNumber !== undefined || body.branch !== undefined)) {
+  if (activeState !== null && (body.prNumber !== undefined || body.branch !== undefined)) {
     try {
-      const next: OpengitState = { ...state.state, taskId }
-      const repo = envRepo ?? state.state.repo ?? (typeof task.repo === 'string' ? task.repo : undefined)
+      const next: OpengitState = { ...activeState.state, taskId }
+      const repo = envRepo ?? activeState.state.repo ?? (typeof task.repo === 'string' ? task.repo : undefined)
       if (repo !== undefined) next.repo = repo
       if (typeof body.prNumber === 'number') next.prNumber = body.prNumber
       if (body.branch !== undefined) next.branch = body.branch
-      await writeState(state, next)
+      await writeState(activeState, next)
     } catch (error) {
       ctx.err(
         `warning: could not update task state: ${redactForContext(ctx, errorMessage(error))}\n`,
@@ -440,19 +444,23 @@ async function handleTaskDone(ctx: CommandContext): Promise<number> {
   const api = requireApi(ctx)
   const resolution = await resolveTaskId(ctx, ctx.options.task)
   const { taskId, state } = resolution
+  // Only the active task's state is eligible to supply the default PR or be
+  // cleared. Completing some other task (--task B / OPENGIT_TASK_ID=B) must
+  // leave the active task's state untouched.
+  const activeState = state !== null && state.state.taskId === taskId ? state : null
   const envRepo = usageRepoFromEnv(ctx)
   noteUsage(ctx, {
     taskId,
-    ...(envRepo !== undefined ? { repo: envRepo } : state?.state.repo !== undefined ? { repo: state.state.repo } : {}),
-    ...(state?.state.branch !== undefined ? { branch: state.state.branch } : {}),
+    ...(envRepo !== undefined ? { repo: envRepo } : activeState?.state.repo !== undefined ? { repo: activeState.state.repo } : {}),
+    ...(activeState?.state.branch !== undefined ? { branch: activeState.state.branch } : {}),
   })
 
   const body: UpdateAgentTaskRequest = { status: 'completed' }
   if (ctx.options.pr !== undefined) {
     body.prNumber = ctx.options.pr
-  } else if (state?.state.prNumber !== undefined) {
-    // As documented, --pr defaults to the PR number saved in local state.
-    body.prNumber = state.state.prNumber
+  } else if (activeState?.state.prNumber !== undefined) {
+    // As documented, --pr defaults to the PR number saved for the active task.
+    body.prNumber = activeState.state.prNumber
   }
   if (ctx.options.summary !== undefined) body.summary = ctx.options.summary
   if (ctx.options.message !== undefined) body.message = ctx.options.message
@@ -464,10 +472,10 @@ async function handleTaskDone(ctx: CommandContext): Promise<number> {
     ...(typeof task.branch === 'string' && task.branch.length > 0 ? { branch: task.branch } : {}),
   })
 
-  // Completing a task clears the local task state (the state file is removed).
-  if (state !== null) {
+  // Completing the active task clears the local task state (the file is removed).
+  if (activeState !== null) {
     try {
-      await deleteState(state)
+      await deleteState(activeState)
     } catch (error) {
       ctx.err(
         `warning: task completed but local task state could not be cleared: ${redactForContext(ctx, errorMessage(error))}\n`,
@@ -539,6 +547,7 @@ async function handlePrCreate(ctx: CommandContext): Promise<number> {
     throw new ConfigError(`The base branch is not a safe Git ref: ${base}`)
   }
 
+  const baseTopic = sanitizeTopic(base)
   let topic: string
   if (ctx.options.topic !== undefined) {
     topic = sanitizeTopic(ctx.options.topic)
@@ -547,15 +556,21 @@ async function handlePrCreate(ctx: CommandContext): Promise<number> {
         '--topic must contain at least one safe character ([A-Za-z0-9._-]); max 80 characters.',
       )
     }
+    if (topic === baseTopic) {
+      throw new UsageError(`--topic must not be the same as the base branch (${base}).`)
+    }
   } else if (state.state.topic !== undefined) {
-    topic = sanitizeTopic(state.state.topic) || generateTopic()
+    const savedTopic = sanitizeTopic(state.state.topic)
+    // A saved topic equal to the base (for example from an older CLI or a
+    // branch reused as the base) is never reused as `refs/for/<base>/<base>`.
+    topic = savedTopic !== '' && savedTopic !== baseTopic ? savedTopic : generateTopic()
   } else {
     const branch = await getCurrentBranch(ctx.cwd, ctx.env)
     const branchTopic = branch !== undefined ? sanitizeTopic(branch) : ''
     // Never reuse the base branch name as an AGit topic: an agent that commits
     // locally on `main` should still open a distinct PR topic rather than
     // `refs/for/main/main`.
-    topic = branchTopic !== '' && branchTopic !== sanitizeTopic(base) ? branchTopic : generateTopic()
+    topic = branchTopic !== '' && branchTopic !== baseTopic ? branchTopic : generateTopic()
   }
 
   const activeTaskId = usageTaskIdFromEnv(ctx) ?? state.state.taskId

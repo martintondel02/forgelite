@@ -5,6 +5,7 @@ import {
   toUsageRequest,
   usageDisabled,
 } from '../src/usage.ts'
+import { redactSecrets } from '../src/errors.ts'
 
 const TOKEN = 'usage-secret-token'
 
@@ -139,4 +140,26 @@ test('reportUsage swallows network and API failures; debug notes are optional an
       throw new Error('stderr should not be called without debug')
     },
   })
+})
+
+test('the configured token is scrubbed from every reported field; URL userinfo is redacted', () => {
+  const body = toUsageRequest(
+    {
+      command: 'clone',
+      args: ['--dir', `checkout-${TOKEN}`],
+      agent: `agent-${TOKEN}`,
+      repo: `owner/${TOKEN}`,
+      branch: `branch-${TOKEN}`,
+      taskId: `task-${TOKEN}`,
+      exitCode: 0,
+      durationMs: 5,
+    },
+    TOKEN,
+  )
+  assert.equal(JSON.stringify(body).includes(TOKEN), false)
+  assert.deepEqual(body.args, ['--dir', 'checkout-***'])
+  assert.equal(body.agent, 'agent-***')
+  assert.equal(redactSecrets(`fatal: https://${TOKEN}@git.example.test/o/r.git`, [TOKEN]), 'fatal: https://***@git.example.test/o/r.git')
+  assert.equal(redactSecrets('fatal: https://token-as-username@git.example.test/o/r.git', []), 'fatal: https://***@git.example.test/o/r.git')
+  assert.equal(redactSecrets('fatal: https://user:pass@git.example.test/o/r.git', []), 'fatal: https://***@git.example.test/o/r.git')
 })

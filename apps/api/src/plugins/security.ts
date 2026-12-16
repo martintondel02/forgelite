@@ -57,7 +57,7 @@ export function registerSecurityHooks(
     const pathname = (request.raw.url ?? request.url).split('?')[0] ?? ''
     // Only the exact agent mutation routes are exempt; they enforce Bearer
     // auth themselves. Origin and Sec-Fetch-Site checks above still run.
-    if (isAgentCsrfExemptPath(pathname)) return
+    if (isAgentCsrfExemptPath(request.method, pathname)) return
 
     const session = getSession(request)
     if (!session) {

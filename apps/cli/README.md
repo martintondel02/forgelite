@@ -218,6 +218,8 @@ opengit commit -m "Subject" -m "Body" -- src/login.ts
 
 `--json` prints `{committed:true}` on success. Non-agent commits are unchanged.
 
+The usage log is self-reported: the CLI reports only the commands it runs, and any token holder can POST a well-formed record directly to the endpoint. Treat it as an audit aid, not tamper-proof evidence; shell commands and raw git/curl fallback calls are not observable.
+
 ## Agent mode vs human mode
 
 Agent mode is enabled only by `OPENGIT_AGENT` or `--agent <name>`. It changes:

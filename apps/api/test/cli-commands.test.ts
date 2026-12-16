@@ -932,30 +932,36 @@ describe('CLI usage rate limiting', () => {
 })
 
 describe('agent path classification', () => {
-  it('exempts only exact agent mutation routes from session + CSRF', () => {
-    for (const path of [
-      '/api/agent/tasks',
-      '/api/agent/tasks/agt_abc123',
-      '/api/agent/commands',
-    ]) {
-      expect(isAgentCsrfExemptPath(path), path).toBe(true)
+  it('exempts only exact agent mutation method + paths from session + CSRF', () => {
+    for (const [method, path] of [
+      ['POST', '/api/agent/tasks'],
+      ['PATCH', '/api/agent/tasks/agt_abc123'],
+      ['POST', '/api/agent/commands'],
+    ] as const) {
+      expect(isAgentCsrfExemptPath(method, path), `${method} ${path}`).toBe(true)
     }
-    for (const path of [
-      '/api/agent/commands/',
-      '/api/agent/commands/extra',
-      '/api/agent/commands//',
-      '/api/agent/../settings/tokens',
-      '/api/agent/tasks/',
-      '/api/agent/tasks/a/b',
-      '/api/agent/tasks/..',
-      '/api/agent/tasks/%2e%2e',
-      '/api/agent/tasks/agt_abc/extra',
-      '/api/agent/whoami',
-      '/api/agent/whoami/extra',
-      '/api/agents/tasks',
-      '/api/agents/commands',
-    ]) {
-      expect(isAgentCsrfExemptPath(path), path).toBe(false)
+    for (const [method, path] of [
+      ['POST', '/api/agent/commands/'],
+      ['POST', '/api/agent/commands/extra'],
+      ['POST', '/api/agent/commands//'],
+      ['POST', '/api/agent/../settings/tokens'],
+      ['POST', '/api/agent/tasks/'],
+      ['POST', '/api/agent/tasks/a/b'],
+      ['POST', '/api/agent/tasks/..'],
+      ['POST', '/api/agent/tasks/%2e%2e'],
+      ['POST', '/api/agent/tasks/agt_abc/extra'],
+      ['POST', '/api/agent/tasks/agt_abc123'],
+      ['POST', '/api/agent/whoami'],
+      ['POST', '/api/agent/whoami/extra'],
+      ['POST', '/api/agents/tasks'],
+      ['POST', '/api/agents/commands'],
+      ['DELETE', '/api/agent/tasks/agt_abc123'],
+      ['PUT', '/api/agent/tasks/agt_abc123'],
+      ['PATCH', '/api/agent/tasks'],
+      ['PATCH', '/api/agent/commands'],
+      ['GET', '/api/agent/tasks/agt_abc123'],
+    ] as const) {
+      expect(isAgentCsrfExemptPath(method, path), `${method} ${path}`).toBe(false)
     }
   })
 

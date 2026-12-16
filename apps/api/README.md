@@ -446,7 +446,9 @@ which commands were run by an agent or a human.
   the CLI caller (`OPENGIT_AGENT`): the PAT authenticates only the account
   (`login`), not the claimed agent. `taskId`, when supplied, must belong to
   that login (`404 task_not_found` otherwise); no repository permission call is
-  made for command records.
+  made for command records. Usage is therefore **self-reported**: any token
+  holder can POST a well-formed record, so the log is an audit aid, not
+  tamper-proof evidence.
 - **Validation.** Strict body: `command` 1..80 matching
   `[A-Za-z][A-Za-z0-9 _-]*` (leading/trailing spaces are not accepted);
   optional `args` array of at most 20 strings of 1..200 printable characters

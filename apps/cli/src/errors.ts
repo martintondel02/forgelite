@@ -105,9 +105,10 @@ export function redactSecrets(text: string, secrets: ReadonlyArray<string | unde
     if (secret === undefined || secret.length < 3) continue
     output = output.split(secret).join('***')
   }
-  // Strip credentials embedded in URLs, e.g. https://user:pass@host/repo.
+  // Strip any userinfo embedded in URLs: https://user:pass@host/repo and the
+  // token-as-username form https://<token>@host/repo.
   return output.replace(
-    /([a-z][a-z0-9+.-]*:\/\/)([^/\s:@]+):([^/\s@]+)@/gi,
+    /([a-z][a-z0-9+.-]*:\/\/)([^/\s@]+)@/gi,
     '$1***@',
   )
 }

@@ -10,7 +10,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { isSafeBranchName, isSafeRepoName } from './config.ts'
+import { hasControlCharacters, isSafeBranchName, isSafeRepoName } from './config.ts'
 import type { RawEnv } from './types.ts'
 
 export const CREDENTIAL_HELPER =
@@ -292,7 +292,9 @@ export async function getGitConfigValue(
  */
 export function fallbackGitIdentity(env: RawEnv): { name: string; email: string } {
   const configured = (env.OPENGIT_USER ?? '').trim()
-  const name = configured.length > 0 ? configured : 'opengit'
+  // Reject control characters/whitespace-only names rather than writing them
+  // into git config or argv; an unusable value falls back to "opengit".
+  const name = configured.length > 0 && !hasControlCharacters(configured) ? configured : 'opengit'
   let host = 'opengit.local'
   if (env.OPENGIT_GIT_URL !== undefined) {
     try {
@@ -302,7 +304,13 @@ export function fallbackGitIdentity(env: RawEnv): { name: string; email: string 
     }
   }
   const emailOverride = (env.OPENGIT_EMAIL ?? '').trim()
-  return { name, email: emailOverride.length > 0 ? emailOverride : `${name}@noreply.${host}` }
+  const safeEmail =
+    emailOverride.length > 0 &&
+    !hasControlCharacters(emailOverride) &&
+    !/\s/.test(emailOverride)
+      ? emailOverride
+      : undefined
+  return { name, email: safeEmail ?? `${name}@noreply.${host}` }
 }
 
 /**
@@ -311,7 +319,6 @@ export function fallbackGitIdentity(env: RawEnv): { name: string; email: string 
  * preserved; only missing fields are set locally.
  */
 export async function ensureLocalGitIdentity(cwd: string, env: RawEnv): Promise<void> {
-  if ((env.OPENGIT_USER ?? '').trim().length === 0) return
   const identity = fallbackGitIdentity(env)
   const envForGit = buildGitEnv(env)
   if ((await getGitConfigValue(cwd, env, 'user.name')) === undefined) {

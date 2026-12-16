@@ -20,6 +20,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # npm ci runs dependency lifecycle scripts before the upload step;
+          # do not leave the workflow's write token in .git/config.
+          persist-credentials: false
 
       - name: Set up Node 24
         uses: actions/setup-node@v7

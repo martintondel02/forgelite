@@ -66,6 +66,9 @@ export class ApiClient {
     const init: RequestInit = {
       method,
       headers,
+      // Never follow redirects: a PAT must not be replayed to another origin
+      // or an unexpected URL. The BFF never redirects API requests.
+      redirect: 'error',
       signal: AbortSignal.timeout(options.timeoutMs ?? this.timeoutMs),
     }
     if (body !== undefined) {

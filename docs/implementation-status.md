@@ -17,7 +17,7 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 
 ## What is verified locally
 
-- Full monorepo typecheck and build; 755 tests (357 API + 65 CLI + 333 web, plus 3 opt-in live-Postgres tests that are skipped without a database); the static deployment validator (197 checks).
+- Full monorepo typecheck and build; 757 tests (357 API + 67 CLI + 333 web, plus 3 opt-in live-Postgres tests that are skipped without a database); the static deployment validator (197 checks).
 - Production image build with Podman and a container runtime smoke test.
 - Full OIDC `id_token` login against a real Forgejo 17.0.3 instance, followed by authenticated `/api/session`, dashboard and repository tree/file/raw reads.
 - The `/agents` flow end to end against real Forgejo 17.0.3 (v0.7.0): agent token creation, generated playbook, a simulated shell agent that cloned with the token, pushed via AGit, opened a PR, reported the task and appeared in Activity with a working PR link. The same pass exposed and fixed stale zero PR stats on AGit PRs.

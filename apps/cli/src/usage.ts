@@ -30,18 +30,29 @@ export interface UsageRecordInput {
   durationMs: number
 }
 
-/** Build the exact POST body for `/api/agent/commands`. */
-export function toUsageRequest(input: UsageRecordInput): CreateCliCommandRequest {
+/** Replace the configured token anywhere in a reported string. */
+function scrubToken(value: string, token: string | undefined): string {
+  if (token === undefined || token.length < 3) return value
+  return value.split(token).join('***')
+}
+
+/**
+ * Build the exact POST body for `/api/agent/commands`. When `token` is given,
+ * it is scrubbed from every string as a final guard: even if a caller passes
+ * the PAT in a value that the safe-arg allowlist normally accepts (for example
+ * a mistaken `--dir`), it never reaches the usage endpoint.
+ */
+export function toUsageRequest(input: UsageRecordInput, token?: string): CreateCliCommandRequest {
   const body: CreateCliCommandRequest = {
-    command: input.command,
-    args: input.args,
+    command: scrubToken(input.command, token),
+    args: input.args.map((arg) => scrubToken(arg, token)),
     exitCode: input.exitCode,
     durationMs: input.durationMs,
   }
-  if (input.agent !== undefined) body.agent = input.agent
-  if (input.repo !== undefined) body.repo = input.repo
-  if (input.branch !== undefined) body.branch = input.branch
-  if (input.taskId !== undefined) body.taskId = input.taskId
+  if (input.agent !== undefined) body.agent = scrubToken(input.agent, token)
+  if (input.repo !== undefined) body.repo = scrubToken(input.repo, token)
+  if (input.branch !== undefined) body.branch = scrubToken(input.branch, token)
+  if (input.taskId !== undefined) body.taskId = scrubToken(input.taskId, token)
   return body
 }
 
@@ -64,7 +75,7 @@ export async function reportUsage(options: ReportUsageOptions): Promise<void> {
       fetchImpl: options.fetchImpl,
       timeoutMs,
     })
-    await client.reportCommand(toUsageRequest(options.record), { timeoutMs })
+    await client.reportCommand(toUsageRequest(options.record, options.connection.token), { timeoutMs })
   } catch (error) {
     if (options.debug === true) {
       const reason = error instanceof Error ? error.message : String(error)

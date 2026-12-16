@@ -311,6 +311,11 @@ test('fallbackGitIdentity derives a noreply identity without the token', () => {
     { name: 'bob', email: 'bob@example.test' },
   )
   assert.deepEqual(fallbackGitIdentity({}), { name: 'opengit', email: 'opengit@noreply.opengit.local' })
+  // Unsafe control characters/whitespace in the override never reach git config.
+  assert.deepEqual(
+    fallbackGitIdentity({ OPENGIT_USER: 'bad\nname', OPENGIT_EMAIL: 'bad email' }),
+    { name: 'opengit', email: 'opengit@noreply.opengit.local' },
+  )
 })
 
 test('real git commit works without a configured identity using the fallback', async (t) => {
