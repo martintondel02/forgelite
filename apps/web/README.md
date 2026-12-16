@@ -75,6 +75,8 @@ origin.
 | `GET /api/agents/tasks?limit=50` | The signed-in user’s own agent tasks (`AgentTaskListResponse`), normalised and newest first. |
 | `DELETE /api/agents/tasks/:id` | Dismiss a task from the Agents activity list (CSRF-protected, `204`). |
 | `POST/PATCH /api/agent/tasks` | Called by coding agents with `Authorization: Bearer <Forgejo PAT>`; never called by the browser. The generated prompt contains the curl commands. |
+| `GET /api/agents/commands?limit=&taskId=&actor=` | The signed-in user’s own CLI usage (`CliCommandListResponse`), normalised and newest first. `limit` is 1..200 (the UI requests 200), optional `taskId` (`agt_…`) and `actor` (`agent`/`human`); the BFF only returns the caller’s login. |
+| `POST /api/agent/commands` | Called by the `opengit` CLI with `Authorization: Bearer <Forgejo PAT>`; never called by the browser. Stores redacted command usage only — never the token. |
 
 `X-CSRF-Token` (cached in memory from the session response) is attached to
 mutations. A `403 csrf_invalid` triggers one session refresh and a single
@@ -126,25 +128,41 @@ page load). The sign-out flow also walks `POST /auth/logout` →
   empty/error states; run detail with dependency/job/step metadata, lazy job
   logs with ANSI rendering and polling while a run is active. Read-only in
   live mode (rerun/cancel/dispatch remain demo-only).
-- **Agents** — `/agents` is a dedicated setup + activity page with two tabs.
-  **Set up agent** offers DeepSeek Harness, OpenCode, Claude Code, Codex and a
-  Generic shell agent; loads the user’s real repositories from `/api/repos`
-  (loading/error/retry, honest empty state, first repository selected by
-  default); creates a narrowly scoped Forgejo token through
+- **Agents** — `/agents` is a dedicated setup + activity + usage page with
+  three tabs. **Set up agent** offers DeepSeek Harness, OpenCode, Claude Code,
+  Codex and a Generic shell agent; loads the user’s real repositories from
+  `/api/repos` (loading/error/retry, honest empty state, first repository
+  selected by default); creates a narrowly scoped Forgejo token through
   `POST /api/settings/tokens` with `AGENT_TOKEN_SCOPES` and shows the one-time
   value only in component memory (copy box, warning, link to
-  `/settings/tokens`, “create another token”; wiped when leaving the tab and on
-  unmount); and generates a reusable `AGENTS.md`/`CLAUDE.md` playbook from the
-  real login, repository, default branch, app origin and `instance.publicGitUrl`
-  with copy and Blob-download actions. The prompt contains env placeholders and
-  curl commands for the agent — never the token itself. **Activity** lists only
-  the user’s own tasks, polls every 10 s while the tab is open and the document
-  is visible, and shows status/agent/repo/updated time, title, summary, branch,
-  a safe app-relative PR link, and a chronological event timeline (recent three
-  with an expand control). Dismiss uses an optimistic `DELETE` with confirmation
-  and restores the card plus a danger toast on failure. Loading skeleton,
-  retryable error, refresh and empty state with a “Set up an agent” CTA. No
-  fake tasks or fixture fallbacks.
+  `/settings/tokens`, “create another token”; wiped when leaving the setup tab
+  and on unmount); has an **Install the CLI** step with the
+  `opengit-cli.tgz` GitHub release install command and a copy action (the CLI
+  is optional; the playbook includes the raw fallback); and generates a
+  reusable `AGENTS.md`/`CLAUDE.md` playbook from the real login, repository,
+  default branch, app origin and `instance.publicGitUrl` with copy and
+  Blob-download actions. The playbook is CLI-first: it documents
+  `OPENGIT_URL`, `OPENGIT_GIT_URL`, `OPENGIT_USER`, `OPENGIT_TOKEN`,
+  `OPENGIT_REPO` and `OPENGIT_AGENT` plus the `opengit clone` / `task start` /
+  `status` / `commit` / `pr create` / `task done` flow (agent mode adds the
+  `OpenGit-Agent` trailer; `OPENGIT_AGENT` marks usage as agent mode and
+  `OPENGIT_NO_USAGE=1` opts humans out), then keeps the complete raw git +
+  curl + Forgejo AGit fallback. It never contains the token — only the
+  `<your agent token>` placeholder. **Activity** lists only the user’s own
+  tasks, polls every 10 s while the tab is open and the document is visible,
+  and shows status/agent/repo/updated time, title, summary, branch, a safe
+  app-relative PR link, a chronological event timeline (recent three with an
+  expand control), and — when usage records reference the task — a compact
+  “CLI commands” trace (recent three with expand; command, time, actor and
+  exit status). Dismiss uses an optimistic `DELETE` with confirmation and
+  restores the card plus a danger toast on failure. **Usage** lists only the
+  user’s own CLI usage from `GET /api/agents/commands?limit=200`, filters
+  All / Agents / Humans client-side, and shows command, redacted args, actor
+  badge, agent name or login, repo, short task id, exit status and duration
+  with relative time, count summary, Refresh, loading skeleton, error/retry and
+  empty states; it polls every 10 s while the tab is open and the document is
+  visible. Loading skeletons, retryable errors, refresh and empty states; no
+  fake tasks, usage or fixture fallbacks.
 - **Live indicator** — "Live" chips in the header, dashboard eyebrow and
   footer. There are no fixture fallbacks in live mode: if the API is down the
   surface says so instead of showing demo numbers.
@@ -209,9 +227,10 @@ src/live/
   thread-adapter.ts inline review threads → prototype threads; drafts → review comments
   users-api.ts     GET /api/users/:login client + defensive profile normalisation
   LiveUserProfile.tsx live `/users/:login` profile screen
-  agents/          live `/agents` workspace: agent catalog, prompt builder +
-                   task normalisation (`agents-format.ts`), typed
-                   `GET/DELETE /api/agents/tasks` client (`agents-api.ts`),
+  agents/          live `/agents` workspace: agent catalog, CLI-first prompt
+                   builder + task/CLI-usage normalisation (`agents-format.ts`),
+                   typed `GET/DELETE /api/agents/tasks` and
+                   `GET /api/agents/commands` client (`agents-api.ts`),
                    workspace component and scoped `.lag-*` styles
   command/         live command palette, global search + repo file search,
                   notifications inbox, keyboard/format helpers
@@ -253,12 +272,17 @@ header, review comments and thread reply/resolve/edit/delete wire shapes,
 repo file-search URL/encoding/normalisation, user-profile URL/normalisation,
 live-served route matching (dashboard, PRs, issues, Actions, users, Agents),
 palette result grouping (people/files), the Agents catalog and prompt content
-(per-agent `AGENTS.md`/`CLAUDE.md` file and run hints, env block, credential
-helper, task POST/PATCH curl, AGit refspec, token placeholder and URL/value
-rejection/escaping), token-name uniqueness, task normalisation
-(ids/repos/statuses/events/hrefs, ordering and limits), `GET /api/agents/tasks`
-and `DELETE /api/agents/tasks/:id` URL/method/CSRF/normalisation/error paths,
-and the DTO→prototype adapters (timeline order, comment counts, merge blockers,
+(per-agent `AGENTS.md`/`CLAUDE.md` file and run hints, env block including
+`OPENGIT_REPO`/`OPENGIT_AGENT`/`OPENGIT_NO_USAGE`, CLI install command and
+CLI workflow commands, credential-helper clone, task POST/PATCH curl, AGit
+refspec, token placeholder and URL/value rejection/escaping), token-name
+uniqueness, task normalisation (ids/repos/statuses/events/hrefs, ordering and
+limits), CLI usage normalisation (ids/actors/commands/args/repos/tasks/exit
+codes/durations, sorting/dedupe/cap), actor/exit/duration presentation
+helpers, `GET /api/agents/tasks` and `DELETE /api/agents/tasks/:id`
+URL/method/CSRF/normalisation/error paths, `GET /api/agents/commands`
+URL/query/normalisation/error paths, and the DTO→prototype adapters (timeline
+order, comment counts, merge blockers,
 diff/commit/check and inline-thread mapping, user-directory registration).
 
 ## Remaining parity work

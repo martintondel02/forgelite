@@ -5,6 +5,10 @@ import type {
   AgentTask,
   AgentTaskListResponse,
   AgentTaskStatus,
+  AgentWhoAmIResponse,
+  CliActor,
+  CliCommandListResponse,
+  CliCommandRecord,
 } from '@opengit/shared'
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
@@ -22,6 +26,15 @@ import {
   MAX_AGENT_TASK_EVENTS,
   MAX_AGENT_TASK_LIST_LIMIT,
 } from '../auth/agent-task-store.js'
+import {
+  CLI_COMMAND_PATTERN,
+  DEFAULT_CLI_COMMAND_LIST_LIMIT,
+  MAX_CLI_COMMAND_ARG_LENGTH,
+  MAX_CLI_COMMAND_ARGS,
+  MAX_CLI_COMMAND_LENGTH,
+  MAX_CLI_COMMAND_LIST_LIMIT,
+  hasCliCommandControlCharacters,
+} from '../auth/cli-command-store.js'
 
 /**
  * Coding-agent task reporting (`/agents`).
@@ -35,12 +48,18 @@ import {
  *    ignore session cookies. The token is verified live against Forgejo
  *    `GET /api/v1/user` on each cache miss; it is never stored, logged or
  *    echoed, and is not forwarded to the identity-scoped Forgejo calls used for
- *    repository access checks. `/api/agent/tasks` is the only CSRF/session
- *    exemption (see `plugins/security.ts`) because agents have no session or
- *    CSRF token; the routes themselves enforce the Bearer token.
+ *    repository access checks. The agent mutation routes (`/api/agent/tasks`,
+ *    `/api/agent/tasks/:id` for PATCH and `/api/agent/commands`) are the only
+ *    CSRF/session exemptions (see `lib/agent-paths.ts` and
+ *    `plugins/security.ts`) because agents have no session or CSRF token; the
+ *    routes themselves enforce the Bearer token. Session-only browser routes
+ *    under `/api/agents/*` remain session + CSRF protected.
  *
  * Git/PR work happens outside the BFF (plain git + Forgejo AGit
- * `refs/for/<base>/<topic>`); the BFF only stores and reports task progress.
+ * `refs/for/<base>/<topic>`); the BFF only stores and reports task progress
+ * and CLI usage. CLI usage attribution (actor/agent) is self-declared by the
+ * caller; the token authenticates only the owning login. The CLI redacts
+ * secrets before reporting, and the BFF never receives the PAT in a record.
  */
 
 const TASK_ID_PATTERN = /^agt_[a-f0-9]{24}$/
@@ -131,6 +150,47 @@ const updateTaskSchema = z
 type CreateTaskBody = z.infer<typeof createTaskSchema>
 type UpdateTaskBody = z.infer<typeof updateTaskSchema>
 
+const commandArgSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_CLI_COMMAND_ARG_LENGTH)
+  .refine(
+    (value) => !hasCliCommandControlCharacters(value),
+    'Arguments must contain only printable characters.',
+  )
+
+const commandSchema = z
+  .string()
+  .min(1)
+  .max(MAX_CLI_COMMAND_LENGTH)
+  .regex(
+    CLI_COMMAND_PATTERN,
+    'Expected a safe command path such as "task start" or "pr create".',
+  )
+  .refine(
+    (value) => value === value.trim(),
+    'The command must not start or end with whitespace.',
+  )
+
+const createCommandSchema = z
+  .object({
+    command: commandSchema,
+    args: z.array(commandArgSchema).max(MAX_CLI_COMMAND_ARGS).optional(),
+    agent: z.string().trim().min(1).max(60).optional(),
+    repo: repoSchema.optional(),
+    branch: branchSchema.optional(),
+    taskId: z
+      .string()
+      .regex(TASK_ID_PATTERN, 'Expected a valid agent task id.')
+      .optional(),
+    exitCode: z.number().int().min(-128).max(255).optional(),
+    durationMs: z.number().int().min(0).max(86_400_000).optional(),
+  })
+  .strict()
+
+type CreateCommandBody = z.infer<typeof createCommandSchema>
+
 function readAgentTaskId(params: unknown): string {
   const raw = readParam(params, 'id')
   if (raw === undefined || !TASK_ID_PATTERN.test(raw)) {
@@ -146,6 +206,39 @@ function readTaskLimit(query: unknown): number {
   const parsed = Number(raw.trim())
   if (!Number.isFinite(parsed)) return DEFAULT_AGENT_TASK_LIST_LIMIT
   return Math.min(Math.max(Math.trunc(parsed), 1), MAX_AGENT_TASK_LIST_LIMIT)
+}
+
+/** Clamp the CLI command list limit to 1..200; default 100. */
+function readCliCommandLimit(query: unknown): number {
+  const raw = readQueryString(query, 'limit')
+  if (raw === undefined || raw.trim() === '') return DEFAULT_CLI_COMMAND_LIST_LIMIT
+  const parsed = Number(raw.trim())
+  if (!Number.isFinite(parsed)) return DEFAULT_CLI_COMMAND_LIST_LIMIT
+  return Math.min(Math.max(Math.trunc(parsed), 1), MAX_CLI_COMMAND_LIST_LIMIT)
+}
+
+function readCliCommandQuery(query: unknown): {
+  limit: number
+  taskId?: string
+  actor?: CliActor
+} {
+  const taskId = readQueryString(query, 'taskId')
+  if (taskId !== undefined && !TASK_ID_PATTERN.test(taskId)) {
+    throw new ApiError(400, 'validation_failed', 'The request query is not valid.', {
+      taskId: 'Expected a valid agent task id.',
+    })
+  }
+  const actor = readQueryString(query, 'actor')
+  if (actor !== undefined && actor !== 'agent' && actor !== 'human') {
+    throw new ApiError(400, 'validation_failed', 'The request query is not valid.', {
+      actor: 'Expected "agent" or "human".',
+    })
+  }
+  return {
+    limit: readCliCommandLimit(query),
+    ...(taskId === undefined ? {} : { taskId }),
+    ...(actor === undefined ? {} : { actor }),
+  }
 }
 
 function readBearerToken(request: FastifyRequest): string | null {
@@ -271,6 +364,52 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services): v
     return reply.code(201).send(task)
   })
 
+  // ── GET /api/agent/tasks/:id (agent Bearer token, own task only) ────────
+  app.get('/api/agent/tasks/:id', async (request, reply) => {
+    const login = await requireAgentLogin(services, request)
+    const id = readAgentTaskId(request.params)
+    const task = await services.agentTasks.get(login, id)
+    if (!task) {
+      throw new ApiError(404, 'task_not_found', 'The agent task was not found.')
+    }
+    reply.header('cache-control', 'no-store')
+    return task
+  })
+
+  // ── POST /api/agent/commands (agent Bearer token) ────────────────────────
+  app.post('/api/agent/commands', async (request, reply) => {
+    const login = await requireAgentLogin(services, request, { fresh: true })
+    const body = parseJsonBody<CreateCommandBody>(request, createCommandSchema)
+
+    // A reported task id must belong to the verified login. No Forgejo
+    // repository call is needed for usage records.
+    if (body.taskId !== undefined) {
+      const task = await services.agentTasks.get(login, body.taskId)
+      if (!task) {
+        throw new ApiError(404, 'task_not_found', 'The agent task was not found.')
+      }
+    }
+
+    const actor: CliActor = body.agent !== undefined ? 'agent' : 'human'
+    const record: CliCommandRecord = {
+      id: `cmd_${randomBytes(12).toString('hex')}`,
+      login,
+      actor,
+      agent: body.agent ?? null,
+      command: body.command,
+      args: body.args ?? [],
+      repo: body.repo ?? null,
+      branch: body.branch ?? null,
+      taskId: body.taskId ?? null,
+      exitCode: body.exitCode ?? null,
+      durationMs: body.durationMs ?? null,
+      createdAt: new Date().toISOString(),
+    }
+    await services.cliCommands.save(record)
+    reply.header('cache-control', 'no-store')
+    return reply.code(201).send(record)
+  })
+
   // ── PATCH /api/agent/tasks/:id (agent Bearer token, own task only) ───────
   app.patch('/api/agent/tasks/:id', async (request, reply) => {
     const login = await requireAgentLogin(services, request, { fresh: true })
@@ -316,6 +455,27 @@ export function registerAgentRoutes(app: FastifyInstance, services: Services): v
     const items = await services.agentTasks.list(login, limit)
     reply.header('cache-control', 'no-store')
     const body: AgentTaskListResponse = {
+      items,
+      generatedAt: new Date().toISOString(),
+    }
+    return body
+  })
+
+  // ── GET /api/agent/whoami (agent Bearer token) ───────────────────────────
+  app.get('/api/agent/whoami', async (request, reply) => {
+    const login = await requireAgentLogin(services, request)
+    reply.header('cache-control', 'no-store')
+    const body: AgentWhoAmIResponse = { login }
+    return body
+  })
+
+  // ── GET /api/agents/commands (browser session) ───────────────────────────
+  app.get('/api/agents/commands', async (request, reply) => {
+    const session = requireSession(request)
+    const query = readCliCommandQuery(request.query)
+    const items = await services.cliCommands.list(session.record.login, query)
+    reply.header('cache-control', 'no-store')
+    const body: CliCommandListResponse = {
       items,
       generatedAt: new Date().toISOString(),
     }

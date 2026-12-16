@@ -246,7 +246,7 @@ services:
       args:
         # Production image runs the live SPA (not the demo/mock prototype).
         VITE_LIVE_API: "true"
-    image: ${OPENGIT_IMAGE:-opengit/web:0.7.0}
+    image: ${OPENGIT_IMAGE:-opengit/web:0.8.0}
     restart: unless-stopped
     init: true
     logging: *default-logging
@@ -287,6 +287,7 @@ services:
       # fallback). Auth routes have their own stricter limiters.
       RATE_LIMIT_API_MAX_PER_MINUTE: ${RATE_LIMIT_API_MAX_PER_MINUTE:-300}
       RATE_LIMIT_MUTATION_MAX_PER_MINUTE: ${RATE_LIMIT_MUTATION_MAX_PER_MINUTE:-60}
+      RATE_LIMIT_AGENT_COMMAND_MAX_PER_MINUTE: ${RATE_LIMIT_AGENT_COMMAND_MAX_PER_MINUTE:-240}
       WEBHOOK_ALLOW_PRIVATE_TARGETS: ${WEBHOOK_ALLOW_PRIVATE_TARGETS:-false}
       WEBHOOK_ALLOW_INSECURE_HTTP: ${WEBHOOK_ALLOW_INSECURE_HTTP:-false}
       WEBHOOK_DNS_CHECK: ${WEBHOOK_DNS_CHECK:-true}

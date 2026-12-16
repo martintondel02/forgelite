@@ -1,0 +1,57 @@
+# Attach the versioned opengit CLI tarball to every published GitHub Release.
+#
+# The Agents page installs the CLI from the stable asset name
+# `releases/latest/download/opengit-cli.tgz`; the versioned asset is for pinning.
+# Triggered by the `release: published` event so the release already exists.
+name: Release CLI
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  cli-tarball:
+    name: pack and attach opengit CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify the CLI
+        run: |
+          npm run typecheck -w @opengit/cli
+          npm test -w @opengit/cli
+
+      - name: Pack the CLI
+        id: pack
+        run: |
+          mkdir -p /tmp/opengit-release
+          npm pack -w @opengit/cli --pack-destination /tmp/opengit-release
+          tarball="$(ls /tmp/opengit-release/opengit-cli-*.tgz | head -1)"
+          test -n "$tarball"
+          cp "$tarball" /tmp/opengit-release/opengit-cli.tgz
+          echo "versioned=$(basename "$tarball")" >> "$GITHUB_OUTPUT"
+
+      - name: Attach tarballs to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$RELEASE_TAG" \
+            "/tmp/opengit-release/${{ steps.pack.outputs.versioned }}" \
+            /tmp/opengit-release/opengit-cli.tgz \
+            --clobber
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name'

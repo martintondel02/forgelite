@@ -39,8 +39,9 @@ export const AGENT_CATALOG: readonly AgentCatalogEntry[] = [
       'dsh web\n# or run a one-shot task:\ndsh --profile headless "<task>"',
     setupSteps: [
       'Save the generated prompt as AGENTS.md in the repository root. DeepSeek Harness also reads CLAUDE.md.',
+      'Install the OpenGit CLI with the command in the Install the CLI step, or use the raw git + curl fallback included in the playbook.',
+      'Set OPENGIT_TOKEN, OPENGIT_REPO and OPENGIT_AGENT in the agent’s shell before it starts; never paste the token into the repository or prompt.',
       'Start the interactive workspace with `dsh web`, or run one task with `dsh --profile headless "<task>"`.',
-      'Set OPENGIT_TOKEN in the agent’s shell before it starts; never paste it into the repository or prompt.',
     ],
   },
   {
@@ -51,8 +52,9 @@ export const AGENT_CATALOG: readonly AgentCatalogEntry[] = [
     runHint: 'opencode',
     setupSteps: [
       'Save the generated prompt as AGENTS.md in the repository root.',
+      'Install the OpenGit CLI with the command in the Install the CLI step, or use the raw git + curl fallback included in the playbook.',
       'Run `opencode` from the repository root and point it at the repository.',
-      'Set OPENGIT_TOKEN in the shell that launches OpenCode; never commit it.',
+      'Set OPENGIT_TOKEN, OPENGIT_REPO and OPENGIT_AGENT in the shell that launches OpenCode; never commit the token.',
     ],
   },
   {
@@ -63,8 +65,9 @@ export const AGENT_CATALOG: readonly AgentCatalogEntry[] = [
     runHint: 'claude',
     setupSteps: [
       'Save the generated prompt as CLAUDE.md in the repository root.',
+      'Install the OpenGit CLI with the command in the Install the CLI step, or use the raw git + curl fallback included in the playbook.',
       'Run `claude` from the repository root.',
-      'Set OPENGIT_TOKEN in the shell that launches Claude Code; never commit it.',
+      'Set OPENGIT_TOKEN, OPENGIT_REPO and OPENGIT_AGENT in the shell that launches Claude Code; never commit the token.',
     ],
   },
   {
@@ -75,21 +78,23 @@ export const AGENT_CATALOG: readonly AgentCatalogEntry[] = [
     runHint: 'codex',
     setupSteps: [
       'Save the generated prompt as AGENTS.md in the repository root.',
+      'Install the OpenGit CLI with the command in the Install the CLI step, or use the raw git + curl fallback included in the playbook.',
       'Run `codex` from the repository root.',
-      'Set OPENGIT_TOKEN in the shell that launches Codex; never commit it.',
+      'Set OPENGIT_TOKEN, OPENGIT_REPO and OPENGIT_AGENT in the shell that launches Codex; never commit the token.',
     ],
   },
   {
     id: 'generic',
     name: 'Generic',
     tagline:
-      'Any shell-capable coding agent that can read files and run git and curl from the repository.',
+      'Any shell-capable coding agent that can read files and run git and curl (optionally the OpenGit CLI) from the repository.',
     promptFile: 'AGENTS.md',
     runHint: 'your-agent "<task>"',
     setupSteps: [
       'Save the generated prompt as AGENTS.md in the repository root, or paste it into the agent’s instructions.',
+      'Install the OpenGit CLI with the command in the Install the CLI step, or use the raw git + curl fallback included in the playbook.',
       'Start your agent from the repository root. It must be able to run git and curl in a shell.',
-      'Set OPENGIT_TOKEN in the agent’s environment; never paste it into the repository or prompt.',
+      'Set OPENGIT_TOKEN, OPENGIT_REPO and OPENGIT_AGENT in the agent’s environment; never paste the token into the repository or prompt.',
     ],
   },
 ] as const;

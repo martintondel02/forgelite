@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { Config } from '../config.js'
 import { ApiError } from '../errors.js'
+import { isAgentBearerPath } from '../lib/agent-paths.js'
 import { getSession } from './session.js'
 
 /**
@@ -93,6 +94,7 @@ export function rateLimitPreHandler(
  * share them (per-process limiting multiplies the effective quota).
  */
 const API_RATE_LIMIT_SKIP_PATHS = new Set(['/api/health', '/api/ready'])
+const AGENT_COMMAND_PATH = '/api/agent/commands'
 
 export function registerApiRateLimit(app: FastifyInstance, config: Config): void {
   const limiter = new FixedWindowRateLimiter({
@@ -105,6 +107,14 @@ export function registerApiRateLimit(app: FastifyInstance, config: Config): void
     windowMs: 60_000,
     max: config.rateLimitMutationMaxPerMinute,
   })
+  // CLI usage reports can be much chattier than other mutations; give the
+  // command endpoint its own IP-keyed bucket instead of sharing the normal
+  // mutation limiter. All other agent mutations keep the mutation limiter.
+  const agentCommandLimiter = new FixedWindowRateLimiter({
+    name: 'agent-command',
+    windowMs: 60_000,
+    max: config.rateLimitAgentCommandMaxPerMinute,
+  })
 
   app.addHook('preHandler', async (request: FastifyRequest, reply: FastifyReply) => {
     const pathname = (request.raw.url ?? request.url).split('?')[0] ?? ''
@@ -113,17 +123,21 @@ export function registerApiRateLimit(app: FastifyInstance, config: Config): void
     const isApi = pathname.startsWith('/api/')
     const isLogout = pathname === '/auth/logout' || pathname === '/api/auth/logout'
     if (!isApi && !isLogout) return
-    const activeLimiter = isMutation ? mutationLimiter : limiter
+    const isAgentCommandPost =
+      request.method === 'POST' && pathname === AGENT_COMMAND_PATH
+    const activeLimiter = isAgentCommandPost
+      ? agentCommandLimiter
+      : isMutation
+        ? mutationLimiter
+        : limiter
     if (isRead && !isApi) return
     if (API_RATE_LIMIT_SKIP_PATHS.has(pathname)) return
 
     // Agent routes authenticate per request with a Bearer token and ignore
     // session cookies; always key them by transport IP, never by a cookie
-    // login. (Mutations still share the 60/min default mutation cap.)
-    const isAgentTaskPath =
-      pathname === '/api/agent/tasks' ||
-      /^\/api\/agent\/tasks\/[A-Za-z0-9_-]+$/.test(pathname)
-    const session = isAgentTaskPath ? null : getSession(request)
+    // login. Other agent mutations share the default mutation cap; only
+    // POST /api/agent/commands uses its separate command limiter.
+    const session = isAgentBearerPath(pathname) ? null : getSession(request)
     const key = session ? `login:${session.record.login}` : `ip:${request.ip}`
     const result = activeLimiter.check(key)
     reply.header('x-ratelimit-limit', String(activeLimiter.max))

@@ -2,6 +2,8 @@ import type {
   AgentTask,
   AgentTaskEvent,
   AgentTaskStatus,
+  CliActor,
+  CliCommandRecord,
 } from '@opengit/shared';
 import { appRelativeHref } from '../command/app-href.ts';
 import type { AgentCatalogEntry, AgentPromptFile } from './agent-catalog.ts';
@@ -52,6 +54,45 @@ export const AGENT_TASK_LIMITS = {
 } as const;
 
 const OWNER_OR_REPO_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/* ------------------------------------------------------------------ */
+/* CLI usage contract constants                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Install command for the `opengit` CLI. The CLI is distributed as a GitHub
+ * release tarball; `latest` deliberately avoids a fake version pin. The same
+ * string is shown in the setup UI and embedded in the generated playbook.
+ */
+export const AGENT_CLI_INSTALL_COMMAND =
+  'npm install -g https://github.com/martintondel02/opengit/releases/latest/download/opengit-cli.tgz';
+
+/** Opaque CLI usage ids: `cmd_` + 24 lowercase hex characters. */
+export const CLI_COMMAND_ID_PATTERN = /^cmd_[a-f0-9]{24}$/;
+
+/** The UI fetches and shows the latest 200 CLI usage records. */
+export const CLI_COMMAND_LIST_LIMIT = 200;
+
+/** Mirrors the BFF usage-route bounds (`apps/api/src/auth/cli-command-store.ts`). */
+export const CLI_COMMAND_LIMITS = {
+  login: 100,
+  agent: 60,
+  command: 80,
+  arg: 200,
+  args: 20,
+  branch: 200,
+} as const;
+
+/** The BFF rejects anything longer than a day; treat it as unknown. */
+export const CLI_COMMAND_MAX_DURATION_MS = 24 * 60 * 60 * 1000;
+
+const CLI_COMMAND_MIN_EXIT_CODE = -128;
+const CLI_COMMAND_MAX_EXIT_CODE = 255;
+
+/** Mirrors the BFF command-path allowlist; display-only, no shell syntax. */
+const CLI_COMMAND_TEXT_PATTERN = /^[A-Za-z][A-Za-z0-9 _-]*$/;
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 /* ------------------------------------------------------------------ */
 /* Small validation helpers                                            */
@@ -242,6 +283,277 @@ export function filterAgentTasksByLogin(
   const target = typeof login === 'string' ? login.trim().toLowerCase() : '';
   if (!target) return [];
   return tasks.filter((task) => task.login.toLowerCase() === target);
+}
+
+/* ------------------------------------------------------------------ */
+/* CLI usage normalisation                                             */
+/* ------------------------------------------------------------------ */
+
+export function isCliCommandId(value: unknown): value is string {
+  return typeof value === 'string' && CLI_COMMAND_ID_PATTERN.test(value);
+}
+
+export function isCliActor(value: unknown): value is CliActor {
+  return value === 'agent' || value === 'human';
+}
+
+function optionalCliText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || CONTROL_CHARS.test(trimmed)) return null;
+  return trimmed.length > max ? trimmed.slice(0, max) : trimmed;
+}
+
+/**
+ * Already-redacted CLI arguments. Non-array input yields `[]`; non-string or
+ * empty entries are ignored, and both the count and each value are bounded.
+ */
+export function normalizeCliCommandArgs(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const args: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const arg = entry.trim();
+    if (!arg || CONTROL_CHARS.test(arg)) continue;
+    args.push(arg.length > CLI_COMMAND_LIMITS.arg ? arg.slice(0, CLI_COMMAND_LIMITS.arg) : arg);
+    if (args.length >= CLI_COMMAND_LIMITS.args) break;
+  }
+  return args;
+}
+
+function normalizeCliExitCode(value: unknown): number | null {
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < CLI_COMMAND_MIN_EXIT_CODE ||
+    value > CLI_COMMAND_MAX_EXIT_CODE
+  ) {
+    return null;
+  }
+  return value;
+}
+
+function normalizeCliDurationMs(value: unknown): number | null {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value < 0 ||
+    value > CLI_COMMAND_MAX_DURATION_MS
+  ) {
+    return null;
+  }
+  return value;
+}
+
+/**
+ * One CLI usage record from `GET /api/agents/commands`. Required fields
+ * (id, login, actor, command, createdAt) must be valid or the row is dropped.
+ * Optional fields are sanitised to `null`/`[]` instead of rejecting the row.
+ */
+export function normalizeCliCommand(raw: unknown): CliCommandRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Record<string, unknown>;
+
+  const id = typeof record.id === 'string' ? record.id.trim() : '';
+  if (!isCliCommandId(id)) return null;
+
+  const login = boundedString(record.login, CLI_COMMAND_LIMITS.login);
+  if (!login) return null;
+
+  if (!isCliActor(record.actor)) return null;
+  const actor = record.actor;
+
+  const command = typeof record.command === 'string' ? record.command.trim() : '';
+  if (
+    !command ||
+    command.length > CLI_COMMAND_LIMITS.command ||
+    !CLI_COMMAND_TEXT_PATTERN.test(command)
+  ) {
+    return null;
+  }
+
+  const createdAt = isoString(record.createdAt);
+  if (!createdAt) return null;
+
+  /* A malformed args value is a broken row, not silently empty args. */
+  if (record.args !== undefined && record.args !== null && !Array.isArray(record.args)) {
+    return null;
+  }
+
+  const agent =
+    actor === 'agent' ? optionalCliText(record.agent, CLI_COMMAND_LIMITS.agent) : null;
+  const taskIdRaw = typeof record.taskId === 'string' ? record.taskId.trim() : '';
+  const taskId = isAgentTaskId(taskIdRaw) ? taskIdRaw : null;
+
+  return {
+    id,
+    login,
+    actor,
+    agent,
+    command,
+    args: normalizeCliCommandArgs(record.args),
+    repo: normalizeAgentRepo(record.repo),
+    branch: optionalCliText(record.branch, CLI_COMMAND_LIMITS.branch),
+    taskId,
+    exitCode: normalizeCliExitCode(record.exitCode),
+    durationMs: normalizeCliDurationMs(record.durationMs),
+    createdAt,
+  };
+}
+
+/** Newest `createdAt` first; id breaks ties so rendering is deterministic. */
+export function sortCliCommands(
+  commands: ReadonlyArray<CliCommandRecord>,
+): CliCommandRecord[] {
+  return [...commands].sort((left, right) => {
+    const leftTime = Date.parse(left.createdAt);
+    const rightTime = Date.parse(right.createdAt);
+    if (Number.isFinite(leftTime) && Number.isFinite(rightTime) && leftTime !== rightTime) {
+      return rightTime - leftTime;
+    }
+    return left.id.localeCompare(right.id);
+  });
+}
+
+/**
+ * `GET /api/agents/commands` returns `CliCommandListResponse`; a bare array is
+ * tolerated for older/overlay BFF builds. `null` means the payload was not a
+ * list at all, which the API client turns into `invalid_response`. Invalid
+ * rows are dropped, duplicate ids collapse, and only the newest 200 remain.
+ */
+export function normalizeCliCommandList(raw: unknown): CliCommandRecord[] | null {
+  let rows: unknown[] | null = null;
+  if (Array.isArray(raw)) {
+    rows = raw;
+  } else if (raw && typeof raw === 'object') {
+    const items = (raw as { items?: unknown }).items;
+    if (Array.isArray(items)) rows = items;
+  }
+  if (!rows) return null;
+
+  const byId = new Map<string, CliCommandRecord>();
+  for (const row of rows) {
+    const command = normalizeCliCommand(row);
+    if (!command) continue;
+    const existing = byId.get(command.id);
+    if (
+      !existing ||
+      Date.parse(command.createdAt) >= Date.parse(existing.createdAt)
+    ) {
+      byId.set(command.id, command);
+    }
+  }
+  return sortCliCommands([...byId.values()]).slice(0, CLI_COMMAND_LIST_LIMIT);
+}
+
+/** Alias for callers that read the payload as a collection of commands. */
+export const normalizeCliCommands = normalizeCliCommandList;
+
+/** Defensive guard like `filterAgentTasksByLogin`: only your own usage. */
+export function filterCliCommandsByLogin(
+  commands: ReadonlyArray<CliCommandRecord>,
+  login: string,
+): CliCommandRecord[] {
+  const target = typeof login === 'string' ? login.trim().toLowerCase() : '';
+  if (!target) return [];
+  return commands.filter((command) => command.login.toLowerCase() === target);
+}
+
+export type CliActorFilter = 'all' | CliActor;
+
+export function filterCliCommandsByActor(
+  commands: ReadonlyArray<CliCommandRecord>,
+  filter: CliActorFilter,
+): CliCommandRecord[] {
+  if (filter === 'all') return [...commands];
+  if (filter !== 'agent' && filter !== 'human') return [];
+  return commands.filter((command) => command.actor === filter);
+}
+
+export function filterCliCommandsByTask(
+  commands: ReadonlyArray<CliCommandRecord>,
+  taskId: string,
+): CliCommandRecord[] {
+  if (!isAgentTaskId(taskId)) return [];
+  return commands.filter((command) => command.taskId === taskId);
+}
+
+/* ------------------------------------------------------------------ */
+/* CLI usage presentation                                              */
+/* ------------------------------------------------------------------ */
+
+export type CliActorTone = 'info' | 'muted';
+
+const CLI_ACTOR_LABELS: Record<CliActor, string> = {
+  agent: 'Agent',
+  human: 'Human',
+};
+
+const CLI_ACTOR_TONES: Record<CliActor, CliActorTone> = {
+  agent: 'info',
+  human: 'muted',
+};
+
+export function cliActorLabel(actor: CliActor): string {
+  return CLI_ACTOR_LABELS[actor] ?? 'Unknown';
+}
+
+export function cliActorTone(actor: CliActor): CliActorTone {
+  return CLI_ACTOR_TONES[actor] ?? 'muted';
+}
+
+/** Redacted display arguments, already ordered by the BFF, joined by spaces. */
+export function formatCliArgs(args: ReadonlyArray<string> | null | undefined): string {
+  if (!Array.isArray(args)) return '';
+  return args
+    .filter((arg): arg is string => typeof arg === 'string')
+    .map((arg) => arg.trim())
+    .filter((arg) => arg.length > 0)
+    .join(' ');
+}
+
+/** `850ms`, `1.2s`, `12s`, `1m 5s`, `1h` — or `null` when unknown. */
+export function formatCliDuration(durationMs: number | null | undefined): string | null {
+  if (
+    typeof durationMs !== 'number' ||
+    !Number.isFinite(durationMs) ||
+    durationMs < 0
+  ) {
+    return null;
+  }
+  if (durationMs < 1_000) return `${Math.round(durationMs)}ms`;
+  if (durationMs < 10_000) return `${(durationMs / 1_000).toFixed(1)}s`;
+  if (durationMs < 60_000) return `${Math.round(durationMs / 1_000)}s`;
+  const totalSeconds = Math.round(durationMs / 1_000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    const restMinutes = minutes % 60;
+    return restMinutes > 0 ? `${hours}h ${restMinutes}m` : `${hours}h`;
+  }
+  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+}
+
+export type CliExitTone = 'success' | 'danger' | 'muted';
+
+export function cliExitTone(exitCode: number | null | undefined): CliExitTone {
+  if (typeof exitCode !== 'number' || !Number.isInteger(exitCode)) return 'muted';
+  return exitCode === 0 ? 'success' : 'danger';
+}
+
+export function cliExitLabel(exitCode: number | null | undefined): string {
+  if (typeof exitCode !== 'number' || !Number.isInteger(exitCode)) return 'Exit unknown';
+  if (exitCode === 0) return 'Success';
+  return `Failed · exit ${exitCode}`;
+}
+
+export function cliExitFailed(exitCode: number | null | undefined): boolean {
+  return (
+    typeof exitCode === 'number' &&
+    Number.isInteger(exitCode) &&
+    exitCode !== 0
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -558,7 +870,7 @@ export function buildAgentPrompt(input: AgentPromptInput): string | null {
   lines.push('## First response');
   lines.push('');
   lines.push(
-    'Read this file and any existing repository guidance first. Reply with a short plan, then immediately report your task as running to OpenGit with the command below. Do not wait for another instruction after reporting.',
+    'Read this file and any existing repository guidance first. Reply with a short plan, then immediately report your task as running to OpenGit: `opengit task start --title "<short task>"` when the CLI is installed, or the fallback curl command below. Do not wait for another instruction after reporting.',
   );
   lines.push('');
   lines.push('## Context');
@@ -577,7 +889,7 @@ export function buildAgentPrompt(input: AgentPromptInput): string | null {
   );
   lines.push('');
   lines.push(
-    'Set these variables in the shell that runs the agent. Never print, commit or paste the token value.',
+    'Set these variables in the shell that runs the agent. Never print, commit or paste the token value. The agent token is shown only once when you create it.',
   );
   lines.push('');
   lines.push('```bash');
@@ -585,9 +897,73 @@ export function buildAgentPrompt(input: AgentPromptInput): string | null {
   lines.push(`export OPENGIT_GIT_URL="${gitBaseUrl}"`);
   lines.push(`export OPENGIT_USER="${login}"`);
   lines.push('export OPENGIT_TOKEN="<your agent token>"');
+  lines.push(`export OPENGIT_REPO="${repoSlug}"`);
+  lines.push(`export OPENGIT_AGENT="${agentName}"`);
   lines.push('```');
   lines.push('');
-  lines.push('## Clone and authenticate');
+  lines.push(
+    '`OPENGIT_AGENT` marks CLI usage as agent mode and makes `opengit commit` add the agent trailer. Unset it for human mode; the same commands work. Humans can set `OPENGIT_NO_USAGE=1` to opt out of usage records; agents should not set it.',
+  );
+  lines.push('');
+  lines.push(
+    'Usage records contain redacted arguments and never the token. Never print, commit or paste the token — not in this playbook, logs, commits, PR descriptions, task messages or chat output.',
+  );
+  lines.push('');
+  lines.push('## Install the OpenGit CLI');
+  lines.push('');
+  lines.push(
+    'The CLI is distributed as a GitHub release tarball and installs as `opengit`. It is optional: the raw git + curl fallback at the end of this playbook does the same work.',
+  );
+  lines.push('');
+  lines.push('```bash');
+  lines.push(AGENT_CLI_INSTALL_COMMAND);
+  lines.push('```');
+  lines.push('');
+  lines.push('## CLI workflow');
+  lines.push('');
+  lines.push(
+    'These commands are for the agent, not the browser: run them in a shell, never in the OpenGit web UI. Use the environment variables above.',
+  );
+  lines.push('');
+  lines.push('```bash');
+  lines.push('opengit clone "$OPENGIT_REPO"');
+  lines.push(`cd "${repoName}" # after cloning, or cd into an existing clone`);
+  lines.push('opengit task start --title "<short task>"');
+  lines.push('opengit status');
+  lines.push('# ... work and run tests ...');
+  lines.push('git add <files you changed>');
+  lines.push('opengit commit -m "feat: <summary>"');
+  lines.push('opengit pr create --title "<PR title>" --description "<one-line summary>"');
+  lines.push('opengit task done --summary "<outcome>"');
+  lines.push('```');
+  lines.push('');
+  lines.push(
+    '- `opengit task start --title "<short task>"` creates the task, prints its id and saves it as the active task for later commands.',
+  );
+  lines.push(
+    '- `opengit status` shows the current repository, active task, branch and pull-request context.',
+  );
+  lines.push(
+    `- \`opengit commit -m "feat: <summary>"\` commits the work. In agent mode it adds the trailer \`${agentTrailer}\` automatically; plain \`git commit\` is still allowed if you add that trailer yourself.`,
+  );
+  lines.push(
+    '- `opengit pr create --title "<PR title>" --description "<one-line summary>"` opens the pull request through AGit, prints the PR URL and number and updates the active task.',
+  );
+  lines.push(
+    '- `opengit task done --summary "<outcome>"` completes the task with the pull request from task state; pass `--pr <number>` to override it. If you cannot finish, use the fallback below to mark the task `blocked` or `failed`.',
+  );
+  lines.push('');
+  lines.push(
+    'Replace placeholders such as `<short task>`, `<topic>`, `<PR title>` and `<one-line summary>` with real values before running the commands.',
+  );
+  lines.push('');
+  lines.push('## Fallback: raw git + API');
+  lines.push('');
+  lines.push(
+    'Use this section when the CLI is unavailable or you prefer raw commands. It does the same work and reports the same tasks; set the environment variables above first.',
+  );
+  lines.push('');
+  lines.push('### Clone and authenticate');
   lines.push('');
   lines.push(
     'Clone with the agent token through a one-off credential helper, then save the same helper in the repository so later `git fetch` and `git push` calls authenticate:',
@@ -604,10 +980,10 @@ export function buildAgentPrompt(input: AgentPromptInput): string | null {
   lines.push('```');
   lines.push('');
   lines.push(
-    'Never print, commit or paste the token — not in logs, commits, PR descriptions, task messages or chat output.',
+    'Never print, commit or paste the token — not in this playbook, logs, commits, PR descriptions, task messages or chat output.',
   );
   lines.push('');
-  lines.push('## Report task progress');
+  lines.push('### Report task progress');
   lines.push('');
   lines.push(
     'These API commands are for the agent, not the browser: run them with `curl` in a shell, never in the OpenGit web UI. They use your agent token.',
@@ -652,7 +1028,7 @@ export function buildAgentPrompt(input: AgentPromptInput): string | null {
   );
   lines.push('2. Keep changes focused and add or update tests for every behaviour change.');
   lines.push(
-    `3. End every commit message with the trailer \`${agentTrailer}\` as its last line.`,
+    `3. End every commit message with the trailer \`${agentTrailer}\` as its last line. In agent mode \`opengit commit\` adds it automatically; a plain \`git commit\` still needs it.`,
   );
   lines.push(
     '4. Open pull requests with Forgejo AGit. Do not call the Forgejo API directly — it is not publicly available.',

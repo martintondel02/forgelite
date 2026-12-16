@@ -1,7 +1,7 @@
 {
   "name": "opengit",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "OpenGit \u2014 a self-hosted Git platform with a high-craft, keyboard-first interface.",
   "type": "module",
   "workspaces": [

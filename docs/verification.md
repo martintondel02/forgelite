@@ -11,11 +11,11 @@ This page records what was actually exercised while building the foundation. It 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` (web, API, shared) | exit 0 |
-| `npm test` | 645 tests passed (326 API + 319 web; 3 opt-in live-Postgres tests skipped) |
+| `npm test` | 755 tests passed (357 API + 65 CLI + 333 web; 3 opt-in live-Postgres tests skipped) |
 | `npm run build` | web + API build successfully; demo SPA is the default local build |
 | `VITE_LIVE_API=true npm run build -w @opengit/web` | live SPA builds; separate `LiveRoot-*.js` chunk |
 | `python3 deploy/scripts/validate-deployment.py` | 197 checks passed |
-| GitHub Actions CI (`main`) | success: typecheck, 326 API + 319 web tests, demo + live builds, production-image build/smoke, deployment validator |
+| GitHub Actions CI (`main`) | success: typecheck, 357 API + 65 CLI + 333 web tests, demo + live builds, production-image build/smoke, deployment validator |
 | Podman production image build | success; live SPA hashed bundle + separate `LiveRoot-*.js` chunk; scoped prod dependencies |
 | Container runtime smoke | user `node` (UID 1000), `/api/health` 200 with upstream unavailable, SPA 200, JSON 404 for unknown API paths |
 
@@ -42,6 +42,8 @@ Verified end to end:
 13. **Real Forgejo OIDC login** (not the mock issuer) was exercised after the rebrand: discovery, JWKS, id_token signature/issuer/audience/nonce, Forgejo login + consent, callback, server-side session and the live dashboard all succeeded. This confirms the local/production Forgejo OAuth application path in `docs/runbooks/local-dev.md` and `deploy/README.md`.
 14. **Agents page (v0.7.0)** was tested against real Forgejo 17.0.3 and the real live BFF with real OIDC login: `/agents` rendered the catalog, repository and scope list; creating an agent token returned a 40-char PAT shown once and kept out of the prompt and Web Storage; the generated playbook contained the real repo/branch/AGit refspec/task commands and no token; a simulated shell agent using only the playbook workflow (credential-helper clone, commit trailer, AGit push with title/description, task POST/PATCH) opened a pull request via AGit (PR #5 on the first pass; later passes opened #6–#8); Activity showed the completed task, timeline and a working pull-request link; a mock-BFF browser smoke additionally passed 47/47 checks (responsive, delete/restore, polling, own-task filter). The same pass found and fixed stale zero PR stats for AGit PRs (BFF now derives stats from the diff when upstream reports zero), and `/api/session` now warms the cached Forgejo version so the live shell shows the real version instead of "Version pending". After an independent security review of the slice (no high/medium findings), mutation routes were changed to re-verify the PAT upstream even on a cache hit, the Postgres task upsert was made login-scoped, the PR-stats fallback now skips truncated diffs, and the unauthenticated session bootstrap no longer waits on the version probe.
 
+15. **CLI + CLI usage tracking (v0.8.0)** passed a real Forgejo 17.0.3 / live BFF / real OIDC browser pass: the page exposed the CLI install step and a CLI-first playbook with the raw fallback; the CLI was installed from the packed release tarball; `opengit clone`, `status`, `task start`, `commit` (agent trailer), `pr create` (AGit PR #9/#10/#11 across passes), `task done`, human-mode `status` and `task list` all worked; the usage API contained agent and human rows with redacted free-text arguments, exit codes, durations and task links and never the token; the Activity card showed the task, PR and its CLI commands; the Usage tab listed/filtered All/Agents/Humans; the PR link opened a real pull request with one changed file; zero page/console errors (13/13 checks). The pass found and fixed two UX issues: a git-identity fallback for fresh agent machines (`opengit clone`/`commit` now use `OPENGIT_USER`/`OPENGIT_EMAIL` when git has no identity) and never using the base branch as the default AGit topic. A mock-BFF browser smoke additionally passed 15/15 and 10/10 checks (polling, 430px, error/empty states, token handling).
+
 ### Security hardening after independent audit
 
 - Repository webhook creation requires HTTPS by default, resolves hostnames at write time and rejects private/loopback/link-local answers; private targets require an explicit operator opt-in. Forgejo's delivery egress remains the final SSRF control. PATs require an explicit least-privilege scope (no implicit all-scope token). Admin routes re-verify the live Forgejo admin flag rather than trusting the OIDC login claim.
@@ -59,8 +61,9 @@ The disposable instance, browser-equivalent test script, secrets and test data w
 ## Not yet verified
 
 - Runner-backed Actions end-to-end: a real Forgejo Runner registering and executing a workflow, plus rerun/cancel/dispatch mutations.
-- Each vendor agent CLI (DeepSeek Harness, OpenCode, Claude Code, Codex) consuming the generated playbook; the workflow was verified with a simulated shell agent that executes the exact commands in the prompt.
-- Browser QA of `/agents` against a real Forgejo instance with the task store on PostgreSQL; the E2E used the in-memory store, and the Postgres store is covered by fake-pool SQL tests and the existing live-Postgres test pattern.
+- CLI issue/review/merge commands (not in v0.8.0), npm publishing of `@opengit/cli`, a standalone no-Node binary, and live in-progress command state.
+- Each vendor agent CLI (DeepSeek Harness, OpenCode, Claude Code, Codex) consuming the generated playbook; the workflow was verified with a real Forgejo + the installed `opengit` CLI and a simulated agent invoking the prompt commands.
+- Browser QA of `/agents` against a real Forgejo instance with `opengit_agent_task`/`opengit_cli_command` on a real PostgreSQL instance; the E2E used the in-memory stores, and the Postgres stores are covered by fake-pool SQL tests and the existing live-Postgres test pattern.
 - A full production Compose boot (Caddy ACME/TLS, DNS, firewall, SSH) on a real host; the configuration is statically validated and the production image is CI-smoke-tested.
 - Public-edge `X-WEBAUTH-*` spoofing from a genuinely external network; the trust boundary and Caddy header stripping are implemented and unit/static checked.
 - Native Forgejo thread resolve/edit APIs (the BFF overlay and delete+recreate remain until upstream APIs exist).

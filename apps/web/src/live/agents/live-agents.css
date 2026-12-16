@@ -333,6 +333,44 @@
   font: inherit;
 }
 
+/* ------------------------------ CLI install ------------------------------ */
+
+.lag-cli-install {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.lag-cli-install__cmd {
+  flex: 1 1 280px;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--code-text);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lag-cli-install__cmd code {
+  font: inherit;
+}
+
+.lag-cli-install__hint,
+.lag-prompt__hint {
+  margin: 0;
+}
+
+.lag-prompt__hint {
+  margin-bottom: 12px;
+}
+
 /* ------------------------------- Activity -------------------------------- */
 
 .lag-activity__bar {
@@ -609,6 +647,270 @@
   overflow-wrap: anywhere;
 }
 
+/* --------------------------------- Usage --------------------------------- */
+
+.lag-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lag-usage__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lag-usage__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lag-usage__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.lag-usage__title svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+
+.lag-usage__desc {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.lag-usage__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lag-usage__summary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.lag-usage__summary svg {
+  width: 13px;
+  height: 13px;
+}
+
+.lag-usage__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lag-usage__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+
+.lag-usage__main {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.lag-usage__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lag-usage__cmd {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lag-usage__bin {
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+
+.lag-usage__who {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.lag-usage__args {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--code-bg);
+  color: var(--code-text);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lag-usage__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.lag-usage__time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lag-usage__time svg {
+  width: 11px;
+  height: 11px;
+}
+
+.lag-usage__fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lag-usage__fact code {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.lag-usage__result {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.lag-usage__duration {
+  font-size: 10.5px;
+}
+
+/* -------------------------- Per-task CLI commands ------------------------ */
+
+.lag-task__commands {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.lag-commands {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lag-commands__item {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lag-commands__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--text-quaternary);
+}
+
+.lag-commands__dot.is-success {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+
+.lag-commands__dot.is-danger {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
+.lag-commands__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lag-commands__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lag-commands__cmd {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lag-commands__args {
+  align-self: flex-start;
+  max-width: 100%;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lag-commands__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+
 /* ------------------------------- Responsive ------------------------------ */
 
 @media (max-width: 640px) {
@@ -622,6 +924,10 @@
 
   .lag-prompt__code {
     max-height: 360px;
+  }
+
+  .lag-usage__row {
+    padding: 12px;
   }
 }
 
@@ -658,5 +964,24 @@
   .lag-token-foot {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .lag-cli-install__cmd {
+    flex-basis: 100%;
+  }
+
+  .lag-usage__bar {
+    align-items: flex-start;
+  }
+
+  .lag-usage__controls {
+    width: 100%;
+  }
+
+  .lag-usage__result {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
   }
 }

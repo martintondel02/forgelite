@@ -93,7 +93,7 @@ VITE_LIVE_API=true npm run dev:web
 - [x] Actions run list/detail and job/step log viewer (polling)
 - [ ] Actions live streaming, dispatch, rerun and cancel
 - [x] Account settings/PATs, repository webhooks, admin telemetry
-- [x] Agents page: agent token, reusable playbook for DeepSeek Harness / OpenCode / Claude Code / Codex, task reporting and activity feed
+- [x] Agents page + `opengit` CLI: agent token, CLI-first playbook for DeepSeek Harness / OpenCode / Claude Code / Codex, task reporting, activity feed and CLI usage tracking (agent/human)
 
 The checkbox list is intentionally honest: the foundation is being built before the full parity surface.
 
@@ -101,6 +101,7 @@ The checkbox list is intentionally honest: the foundation is being built before 
 
 - [Production architecture & product specification](docs/OPENGIT_PRODUCTION_SPEC.md)
 - [Coding agents setup and task API](docs/agent-setup.md)
+- [The `opengit` CLI](docs/cli.md)
 - [Prototype archive and interaction reference](docs/prototype.md)
 - [Local development runbook](docs/runbooks/local-dev.md)
 - [Backup and restore runbook](docs/runbooks/backup-restore.md)

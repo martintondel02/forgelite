@@ -60,13 +60,16 @@ storage. Forgejo remains the source of truth for permissions.
   malformed tokens make no upstream call; every failure fails closed as
   `401 agent_unauthorized`. The raw token is never stored, logged, cached,
   echoed in a response/error, or forwarded to any other Forgejo call.
-  `/api/agent/tasks` and `/api/agent/tasks/*` — and only those paths — are
-  exempt from the session + CSRF preHandler because agents have no session or
-  CSRF token; the routes enforce Bearer auth themselves and the Origin /
-  Sec-Fetch-Site checks still run. Browser routes under `/api/agents/*` remain
-  session + CSRF protected. The global rate limiter keys agent requests by
-  transport IP (never by a cookie login); agent mutations share the default
-  60/min mutation cap.
+  `/api/agent/tasks`, `/api/agent/tasks/<safe-segment>` and the exact
+  `/api/agent/commands` path — and only those paths — are exempt from the
+  session + CSRF preHandler because agents have no session or CSRF token; the
+  routes enforce Bearer auth themselves and the Origin / Sec-Fetch-Site checks
+  still run (see `src/lib/agent-paths.ts`). `/api/agent/whoami` is a safe GET
+  and is not exempt. Browser routes under `/api/agents/*` remain session +
+  CSRF protected. The global rate limiter keys all `/api/agent/*` bearer
+  routes by transport IP (never by a cookie login); other agent mutations share
+  the default 60/min mutation cap, while `POST /api/agent/commands` has its own
+  IP-keyed cap (default 240/min, `RATE_LIMIT_AGENT_COMMAND_MAX_PER_MINUTE`).
 - **Untrusted repository content is never active content on the app origin.**
   `GET …/raw` is download-only: it always sends
   `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`,
@@ -125,6 +128,10 @@ All routes are same-origin; errors use
 | GET | `/api/agent/tasks?limit=` | agent Bearer token | `AgentTaskListResponse` — tasks for the token's verified login; same limit clamp |
 | POST | `/api/agent/tasks` | agent Bearer token | `CreateAgentTaskRequest` → `201 AgentTask`; strict body; no/invalid token → `401 agent_unauthorized`; inaccessible repo → `404 repo_not_found` |
 | PATCH | `/api/agent/tasks/:id` | agent Bearer token | `UpdateAgentTaskRequest` → updated `AgentTask`; own task only (otherwise `404 task_not_found`); events capped at 50 |
+| GET | `/api/agent/tasks/:id` | agent Bearer token | `AgentTask` — own task only (otherwise `404 task_not_found`); invalid id → `400 invalid_task_id`; enables CLI `task show` |
+| GET | `/api/agent/whoami` | agent Bearer token | `AgentWhoAmIResponse` — `{ login }` for the verified PAT; session-only → `401 agent_unauthorized`; `no-store` |
+| POST | `/api/agent/commands` | agent Bearer token | `CreateCliCommandRequest` → `201 CliCommandRecord`; strict body; actor derived from `agent` presence; own `taskId` only (otherwise `404 task_not_found`); no repo check; `no-store` |
+| GET | `/api/agents/commands?limit=&taskId=&actor=` | session | `CliCommandListResponse` — session login's commands newest first; `limit` clamped 1..200 (default 100); `actor` filter `agent`\|`human`; invalid query → `400 validation_failed`; `no-store` |
 | GET | `/api/search?q=&limit=` | session | `SearchResponse` — repositories, pull requests, issues and people (file search deferred until an index exists) |
 | GET | `/api/settings/profile` | session | `UserSettings` — merges Forgejo `/user` + `/user/settings`; Forgejo has no company/profile field in this contract |
 | PATCH | `/api/settings/profile` | session + CSRF | `UpdateUserSettingsRequest` → `UserSettings`; bounded fields, http(s)-only website, omitted fields untouched |
@@ -366,9 +373,11 @@ outside the BFF: coding agents use plain git and Forgejo AGit
 (`refs/for/<base>/<topic>`); the BFF stores and reports task progress only.
 
 - **Auth split.** Browser routes `/api/agents/tasks` (GET list, DELETE own task)
-  use the normal session cookie + CSRF. Agent routes `/api/agent/tasks`
-  (`GET`, `POST`, `PATCH`) require `Authorization: Bearer <Forgejo PAT>` and
-  ignore session cookies. Missing/invalid/malformed tokens →
+  and `/api/agents/commands` (GET CLI usage list) use the normal session cookie
+  + CSRF for mutations. Agent routes `/api/agent/tasks` (`GET`, `POST`,
+  `PATCH`), `/api/agent/tasks/:id` (`GET`), `/api/agent/whoami` (`GET`) and
+  `/api/agent/commands` (`POST`) require `Authorization: Bearer <Forgejo PAT>`
+  and ignore session cookies. Missing/invalid/malformed tokens →
   `401 agent_unauthorized`; a session cookie alone is never accepted on agent
   routes. Agent requests are verified live against Forgejo
   `GET /api/v1/user` — the PAT needs the `read:user` scope — and only the
@@ -377,11 +386,14 @@ outside the BFF: coding agents use plain git and Forgejo AGit
   verifier sends only `Authorization: token <pat>`, `Accept` and
   `User-Agent`, refuses redirects and has no cookies; it never logs the token
   and fails closed on network/HTTP errors.
-- **CSRF exemption.** `/api/agent/tasks` and `/api/agent/tasks/*` are the only
-  paths exempt from the session+CSRF preHandler (`src/plugins/security.ts`),
-  because coding agents have no browser session or CSRF token. Those routes
-  enforce the Bearer token themselves. Origin and Sec-Fetch-Site checks still
-  apply, and `/api/agents/*` remains session+CSRF protected.
+- **CSRF exemption.** Only `/api/agent/tasks`, `/api/agent/tasks/<safe-segment>`
+  and the exact `/api/agent/commands` path are exempt from the session+CSRF
+  preHandler (`src/plugins/security.ts`, classification in
+  `src/lib/agent-paths.ts`), because coding agents have no browser session or
+  CSRF token. Those routes enforce the Bearer token themselves. Origin and
+  Sec-Fetch-Site checks still apply, lookalike paths (extra segments, trailing
+  slashes, dot/encoded segments) do not inherit the exemption, and
+  `/api/agents/*` remains session+CSRF protected.
 - **Repository permission check.** `POST` and `PATCH` verify the repo with an
   identity-scoped Forgejo `GET /api/v1/repos/{owner}/{repo}` using
   `X-WEBAUTH-USER` from the verified login — the inbound `Authorization` header
@@ -412,6 +424,62 @@ outside the BFF: coding agents use plain git and Forgejo AGit
   bodies are `no-store`. The global mutation limiter (default 60/min) applies
   to `POST`/`PATCH`/`DELETE`, with agent requests keyed by transport IP.
 
+### CLI usage (`/api/agent/commands`)
+
+Contracts live in `packages/shared/src/cli.ts`. The `opengit` CLI reports a
+small, secret-free usage record per invocation so the Agents page can show
+which commands were run by an agent or a human.
+
+- **Routes and auth.** `POST /api/agent/commands` is Bearer-only (session
+  cookies are ignored; the mutation passes `{ fresh: true }` so a revoked PAT
+  is rejected even after a positive cache hit). `GET /api/agent/whoami` returns
+  `{ login }` for the verified PAT, and `GET /api/agent/tasks/:id` returns an
+  own task (`404 task_not_found` otherwise) so the CLI can implement
+  `task show`. Browser reads use `GET /api/agents/commands` with the normal
+  session cookie (a safe GET, so no CSRF token is needed) and see only the
+  session login's records. Missing/invalid tokens → `401 agent_unauthorized`;
+  a session cookie alone is never accepted on `/api/agent/*`. The PAT is never
+  echoed, stored or logged.
+- **Actor derivation.** A present `agent` name (1..60 characters, trimmed)
+  marks the record `actor: "agent"`; an absent `agent` marks it
+  `actor: "human"` and stores `agent: null`. Attribution is self-declared by
+  the CLI caller (`OPENGIT_AGENT`): the PAT authenticates only the account
+  (`login`), not the claimed agent. `taskId`, when supplied, must belong to
+  that login (`404 task_not_found` otherwise); no repository permission call is
+  made for command records.
+- **Validation.** Strict body: `command` 1..80 matching
+  `[A-Za-z][A-Za-z0-9 _-]*` (leading/trailing spaces are not accepted);
+  optional `args` array of at most 20 strings of 1..200 printable characters
+  each (trimmed, `…` allowed, control characters/empty rejected); optional safe
+  `repo` (`owner/name`) and `branch`/topic (1..200); optional `exitCode`
+  integer -128..255 and `durationMs` integer 0..86,400,000; unknown fields are
+  rejected. Ids are `cmd_` + 24 random hex characters.
+- **Redaction belongs to the CLI.** The BFF stores and returns the
+  already-redacted `args` it receives (each is trimmed for validation; values
+  are otherwise not rewritten). The CLI is responsible for replacing
+  secret/free-text values with `…` before sending; the BFF never receives the
+  raw PAT in a usage record and does not attempt to re-redact argument values.
+- **Storage and retention.** `opengit_cli_command` (`id text primary key,
+  login text not null, actor text not null, agent text, command text not null,
+  task_id text, repo text, branch text, created_at timestamptz not null,
+  record jsonb not null`) with an index on `(login, created_at desc)`,
+  auto-created when `DATABASE_URL` is set; in-memory fallback otherwise. All
+  SQL is parameterized, every read/save is login-scoped, malformed stored JSON
+  is skipped, and the table/index identifiers are validated (the derived index
+  name stays within PostgreSQL's 63-character limit). On save the store keeps
+  at most 1000 commands per login (oldest evicted) and deletes commands older
+  than 30 days. List order is `created_at desc, id desc`; `limit` defaults to
+  100 and clamps to 1..200; optional `taskId`/`actor` filters are login-scoped.
+- **Rate limit.** `POST /api/agent/commands` has its own per-IP fixed window
+  (`RATE_LIMIT_AGENT_COMMAND_MAX_PER_MINUTE`, default 240/min) with
+  `x-ratelimit-*` headers and `429 rate_limited`, separate from the 60/min
+  general mutation limiter. All `/api/agent/*` bearer routes are keyed by
+  transport IP even when a session cookie is present.
+- **Packaging.** The compiled BFF must not contain runtime imports from
+  `@opengit/shared` (a TypeScript-only source package): BFF code imports only
+  types from it and keeps local runtime constants. After a build,
+  `grep -R "@opengit/shared" apps/api/dist` must be empty.
+
 ## Configuration
 
 Validated once at startup with Zod (`src/config.ts`). A misconfigured process
@@ -434,6 +502,7 @@ exits before binding a port, naming the variable but never echoing its value.
 | `APP_ORIGIN` | no | origin of `OIDC_REDIRECT_URI` | Allowed browser Origin for mutating requests |
 | `TRUST_PROXY` | no | `false` | Fastify `trustProxy`: `true`, `false`, or a pinned reverse-proxy IP/CIDR such as `172.31.0.2/32`. Only that hop's `X-Forwarded-*` is trusted (required for correct per-IP rate limiting behind Caddy) |
 | `RATE_LIMIT_API_MAX_PER_MINUTE` | no | `300` | Conservative global read limiter for `/api/*`, keyed by session login with `request.ip` fallback; `/api/health*` and `/api/ready` are exempt |
+| `RATE_LIMIT_AGENT_COMMAND_MAX_PER_MINUTE` | no | `240` | Separate per-IP limiter for `POST /api/agent/commands`; other agent mutations use the general mutation cap (`RATE_LIMIT_MUTATION_MAX_PER_MINUTE`, default 60) with agent routes keyed by IP |
 | `FORGEJO_TIMEOUT_MS` | no | `8000` | Upstream request timeout |
 | `SESSION_IDLE_TTL_MINUTES` | no | `720` | Idle session timeout (12 h) |
 | `SESSION_ABSOLUTE_TTL_HOURS` | no | `168` | Absolute session lifetime (7 d) |
@@ -554,7 +623,7 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
 
 ## Integration gaps / TODOs
 
-- **PostgreSQL state**: when `DATABASE_URL` is set, Compose supplies it as a secret and the BFF opens separate pools for `PostgresSessionStore` (spec 5.7: session-id hashes only, `opengit_session`, expiry/cleanup, backs `/api/ready`), `PostgresThreadResolutionStore` (the inline-thread resolve overlay, `opengit_review_thread_resolution`, PK `repo_full_name/pull_number/thread_id`) and `PostgresAgentTaskStore` (agent task reports, `opengit_agent_task`, index `(login, updated_at desc)`). All create their schema on boot and are disposed on shutdown; no secrets or agent tokens are logged/stored. Without `DATABASE_URL` they fall back to in-memory stores (local/dev only; multi-replica deployments must use PostgreSQL).
+- **PostgreSQL state**: when `DATABASE_URL` is set, Compose supplies it as a secret and the BFF opens separate pools for `PostgresSessionStore` (spec 5.7: session-id hashes only, `opengit_session`, expiry/cleanup, backs `/api/ready`), `PostgresThreadResolutionStore` (the inline-thread resolve overlay, `opengit_review_thread_resolution`, PK `repo_full_name/pull_number/thread_id`), `PostgresAgentTaskStore` (agent task reports, `opengit_agent_task`, index `(login, updated_at desc)`) and `PostgresCliCommandStore` (CLI usage, `opengit_cli_command`, index `(login, created_at desc)`, retention 1000/login + 30 days). All create their schema on boot and are disposed on shutdown; no secrets or agent tokens are logged/stored. Without `DATABASE_URL` they fall back to in-memory stores (local/dev only; multi-replica deployments must use PostgreSQL).
 - **BFF-local DTOs**: `ConfigResponse`, `RepoOverviewResponse`, `BranchInfo`,
   `TagInfo`, `CommitInfo`, `NotificationsResponse`/`NotificationItem` and
   `ReadyResponse` live in `src/types.ts` because they are not yet in
@@ -589,8 +658,11 @@ full-route integration via `app.inject` with a fake Forgejo upstream.
 - **Rate limiting**: per-process fixed-window placeholders — `/auth/login`
   (30/min/IP) and `/auth/callback` (60/min/IP), plus a global authenticated
   `/api/*` read limiter (`RATE_LIMIT_API_MAX_PER_MINUTE`, default 300/min, keyed
-  by session login with an IP fallback; health probes exempt). Production
-  multi-replica deployments need Redis/Valkey counters so quotas are shared.
+  by session login with an IP fallback; health probes exempt), the agent
+  command limiter (`RATE_LIMIT_AGENT_COMMAND_MAX_PER_MINUTE`, default 240/min,
+  per IP) and the general mutation limiter (default 60/min, per IP for
+  `/api/agent/*`). Production multi-replica deployments need Redis/Valkey
+  counters so quotas are shared.
 - **PR / thread limits**: thread hydration is bounded (50 reviews × 100
   comments, 500 total) and grouping is by `path + side + line` (independent
   conversations on the same anchor merge; no thread-parent id exists upstream);

@@ -19,6 +19,7 @@ import {
 import {
   AGENT_TOKEN_SCOPES,
   type AgentTask,
+  type CliCommandRecord,
   type CreatePersonalAccessTokenResponse,
   type InstanceInfo,
   type OpenGitUser,
@@ -31,6 +32,7 @@ import {
   EmptyState,
   Modal,
   RelativeTime,
+  SegmentedControl,
   Skeleton,
   Tabs,
 } from '../../components/ui';
@@ -53,6 +55,7 @@ import {
   type AgentId,
 } from './agent-catalog';
 import {
+  AGENT_CLI_INSTALL_COMMAND,
   AGENT_TOKENS_SETTINGS_HREF,
   agentScopeNote,
   agentStatusLabel,
@@ -60,31 +63,44 @@ import {
   agentTaskPullHref,
   buildAgentPrompt,
   buildAgentTokenName,
+  cliActorLabel,
+  cliActorTone,
+  cliExitLabel,
+  cliExitTone,
   filterAgentTasksByLogin,
+  filterCliCommandsByActor,
+  filterCliCommandsByLogin,
+  filterCliCommandsByTask,
+  formatCliArgs,
+  formatCliDuration,
   normalizeAgentAppUrl,
   normalizeAgentGitBaseUrl,
   sortAgentTasks,
+  type CliActorFilter,
 } from './agents-format';
-import { deleteAgentTask, fetchAgentTasks } from './agents-api';
+import { deleteAgentTask, fetchAgentTasks, fetchCliCommands } from './agents-api';
 import '../../styles/ops.css';
 import './live-agents.css';
 
 /**
  * Live Agents workspace at `/agents`.
  *
- * Two tabs: **Set up agent** generates a reusable `AGENTS.md` / `CLAUDE.md`
- * playbook from real account, instance and repository values, and **Activity**
- * lists the tasks the signed-in user’s agents reported through the BFF.
+ * Three tabs: **Set up agent** generates a reusable `AGENTS.md` / `CLAUDE.md`
+ * playbook from real account, instance and repository values, **Activity**
+ * lists the tasks the signed-in user’s agents reported through the BFF (with
+ * the CLI commands attached to each task), and **Usage** lists the CLI
+ * commands agents and humans ran on this instance, from the caller’s own
+ * redacted usage records.
  *
  * Security notes:
  * - the one-time agent token lives only in this component’s state, is wiped
  *   when the user leaves the setup tab and when the workspace unmounts, and is
  *   never written to Web Storage, the prompt, logs or a URL;
  * - the prompt never receives the token (the builder has no token input);
- * - task payloads are normalised before rendering; PR links are built only
- *   from a validated `owner/name` and positive PR number, then re-checked as
- *   app-relative;
- * - only the signed-in user’s own tasks are listed.
+ * - task and usage payloads are normalised before rendering; PR links are
+ *   built only from a validated `owner/name` and positive PR number, then
+ *   re-checked as app-relative;
+ * - only the signed-in user’s own tasks and CLI usage are listed.
  */
 
 export interface LiveAgentsWorkspaceProps {
@@ -92,7 +108,11 @@ export interface LiveAgentsWorkspaceProps {
   instance: InstanceInfo | null;
 }
 
-type AgentsTab = 'setup' | 'activity';
+type AgentsTab = 'setup' | 'activity' | 'usage';
+
+function shortTaskId(taskId: string): string {
+  return taskId.length > 12 ? `${taskId.slice(0, 12)}…` : taskId;
+}
 
 type ReposState =
   | { status: 'loading' }
@@ -130,17 +150,95 @@ function TasksSkeleton() {
   );
 }
 
+function UsageSkeleton() {
+  return (
+    <div className="lag-skeleton" aria-busy="true" aria-label="Loading CLI usage">
+      {[0, 1, 2].map((index) => (
+        <div className="card lag-usage__row lag-usage__row--skeleton" key={index}>
+          <div className="lag-usage__main">
+            <div className="lag-usage__head">
+              <Skeleton width={148 + index * 18} height={14} />
+              <Skeleton width={58} height={18} />
+            </div>
+            <Skeleton width={`${52 + index * 7}%`} height={11} style={{ marginTop: 10 }} />
+            <Skeleton width={`${34 + index * 9}%`} height={10} style={{ marginTop: 10 }} />
+          </div>
+          <Skeleton width={92} height={20} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CliExitBadge({ exitCode }: { exitCode: number | null }) {
+  return <Badge variant={cliExitTone(exitCode)}>{cliExitLabel(exitCode)}</Badge>;
+}
+
+function CliUsageRow({ command }: { command: CliCommandRecord }) {
+  const args = formatCliArgs(command.args);
+  const duration = formatCliDuration(command.durationMs);
+  const actorName =
+    command.actor === 'agent' ? (command.agent ?? command.login) : command.login;
+
+  return (
+    <li className="card lag-usage__row">
+      <div className="lag-usage__main">
+        <div className="lag-usage__head">
+          <code className="lag-usage__cmd mono">
+            <span className="lag-usage__bin">opengit</span> {command.command}
+          </code>
+          <Badge variant={cliActorTone(command.actor)}>
+            {cliActorLabel(command.actor)}
+          </Badge>
+          <span className="lag-usage__who">{actorName}</span>
+        </div>
+        {args && <code className="lag-usage__args mono">{args}</code>}
+        <div className="lag-usage__facts">
+          <span className="lag-usage__time ops-muted">
+            <Clock3 />
+            <RelativeTime value={command.createdAt} />
+          </span>
+          {command.repo && <span className="lag-usage__fact mono">{command.repo}</span>}
+          {command.branch && (
+            <span className="lag-usage__fact">
+              <span className="ops-muted">branch</span>{' '}
+              <code className="mono">{command.branch}</code>
+            </span>
+          )}
+          {command.taskId && (
+            <span className="lag-usage__fact">
+              <span className="ops-muted">task</span>{' '}
+              <code className="mono" title={command.taskId}>
+                {shortTaskId(command.taskId)}
+              </code>
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="lag-usage__result">
+        <CliExitBadge exitCode={command.exitCode} />
+        {duration && <span className="lag-usage__duration ops-muted">{duration}</span>}
+      </div>
+    </li>
+  );
+}
+
 function AgentTaskCard({
   task,
+  commands,
   onDismiss,
 }: {
   task: AgentTask;
+  commands: ReadonlyArray<CliCommandRecord>;
   onDismiss: (task: AgentTask) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [commandsExpanded, setCommandsExpanded] = useState(false);
   const events = task.events;
   const visibleEvents = expanded ? events : events.slice(-3);
   const hiddenCount = Math.max(0, events.length - 3);
+  const visibleCommands = commandsExpanded ? commands : commands.slice(0, 3);
+  const hiddenCommandCount = Math.max(0, commands.length - 3);
   const prHref =
     task.prNumber !== null ? agentTaskPullHref(task.repo, task.prNumber) : null;
 
@@ -192,6 +290,66 @@ function AgentTaskCard({
                 Pull request #{task.prNumber}
               </a>
             )}
+          </div>
+        )}
+
+        {commands.length > 0 && (
+          <div className="lag-task__commands">
+            <div className="lag-task__timeline-head">
+              <span className="field-label">CLI commands</span>
+              {hiddenCommandCount > 0 && (
+                <button
+                  type="button"
+                  className="ops-link-button"
+                  aria-expanded={commandsExpanded}
+                  onClick={() => setCommandsExpanded((value) => !value)}
+                >
+                  {commandsExpanded
+                    ? 'Show recent only'
+                    : `Show all ${commands.length} commands`}
+                  {commandsExpanded ? <ChevronUp /> : <ChevronDown />}
+                </button>
+              )}
+            </div>
+            <ol className="lag-commands">
+              {visibleCommands.map((command) => (
+                <li className="lag-commands__item" key={command.id}>
+                  <span
+                    className={cn(
+                      'lag-commands__dot',
+                      `is-${cliExitTone(command.exitCode)}`,
+                    )}
+                    aria-hidden="true"
+                  />
+                  <div className="lag-commands__copy">
+                    <div className="lag-commands__head">
+                      <code className="lag-commands__cmd mono">
+                        opengit {command.command}
+                      </code>
+                      <Badge variant={cliExitTone(command.exitCode)}>
+                        {cliExitLabel(command.exitCode)}
+                      </Badge>
+                    </div>
+                    {formatCliArgs(command.args) && (
+                      <code className="lag-commands__args mono">
+                        {formatCliArgs(command.args)}
+                      </code>
+                    )}
+                    <div className="lag-commands__meta">
+                      <RelativeTime value={command.createdAt} />
+                      <Badge variant={cliActorTone(command.actor)}>
+                        {cliActorLabel(command.actor)}
+                      </Badge>
+                      <span className="ops-muted">
+                        {command.actor === 'agent'
+                          ? (command.agent ?? command.login)
+                          : command.login}
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
           </div>
         )}
 
@@ -310,7 +468,7 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
   );
 
   function changeTab(next: AgentsTab) {
-    if (next === 'activity') wipeToken();
+    if (next !== 'setup') wipeToken();
     setTab(next);
   }
 
@@ -452,11 +610,79 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
     };
   }, [tab, loadTasks]);
 
-  /* Abort any in-flight task request on unmount/route change. */
+  /* ------------------------------ CLI usage ----------------------------- */
+  const commandsRef = useRef<CliCommandRecord[] | null>(null);
+  const commandsInFlightRef = useRef<AbortController | null>(null);
+  const [commands, setCommands] = useState<CliCommandRecord[] | null>(null);
+  const [commandsError, setCommandsError] = useState<unknown>(null);
+  const [commandsRefreshError, setCommandsRefreshError] = useState<unknown>(null);
+  const [commandsRefreshing, setCommandsRefreshing] = useState(false);
+  const [usageFilter, setUsageFilter] = useState<CliActorFilter>('all');
+
+  const loadCommands = useCallback(async (options: { silent?: boolean } = {}) => {
+    if (commandsInFlightRef.current) return;
+    const controller = new AbortController();
+    commandsInFlightRef.current = controller;
+    const silent = options.silent === true;
+    if (!silent) setCommandsRefreshing(true);
+    /* Same snapshot discipline as tasks: retries show the skeleton until a
+     * snapshot exists, refreshes keep showing the previous data. */
+    if (commandsRef.current === null) setCommandsError(null);
+
+    try {
+      const next = await fetchCliCommands({ signal: controller.signal });
+      if (controller.signal.aborted) return;
+      commandsRef.current = next;
+      setCommands(next);
+      setCommandsError(null);
+      setCommandsRefreshError(null);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (commandsRef.current !== null) setCommandsRefreshError(error);
+      else setCommandsError(error);
+    } finally {
+      if (commandsInFlightRef.current === controller) commandsInFlightRef.current = null;
+      if (!silent) setCommandsRefreshing(false);
+    }
+  }, []);
+
+  /* Fetch on mount so the Usage tab can show a real count before it is
+   * opened. The effect is stable, so this runs once per workspace mount. */
+  useEffect(() => {
+    void loadCommands();
+  }, [loadCommands]);
+
+  /* Fetch again whenever Activity (per-task trace) or Usage becomes active. */
+  useEffect(() => {
+    if (tab === 'activity' || tab === 'usage') void loadCommands();
+  }, [tab, loadCommands]);
+
+  /* Poll commands only while Activity or Usage is open; ticks skip a hidden
+   * document. */
+  useEffect(() => {
+    if (tab !== 'activity' && tab !== 'usage') return;
+    const tick = () => {
+      if (document.visibilityState === 'hidden') return;
+      void loadCommands({ silent: true });
+    };
+    const timer = window.setInterval(tick, TASK_POLL_MS);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [tab, loadCommands]);
+
+  /* Abort any in-flight task/usage request on unmount/route change. */
   useEffect(
     () => () => {
       inFlightRef.current?.abort();
       inFlightRef.current = null;
+      commandsInFlightRef.current?.abort();
+      commandsInFlightRef.current = null;
     },
     [],
   );
@@ -466,6 +692,31 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
     [tasks, user.login],
   );
   const taskCount = ownTasks ? ownTasks.length : undefined;
+  const ownCommands = useMemo(
+    () => (commands ? filterCliCommandsByLogin(commands, user.login) : null),
+    [commands, user.login],
+  );
+  const usageCount = ownCommands ? ownCommands.length : undefined;
+  const filteredCommands = useMemo(
+    () => (ownCommands ? filterCliCommandsByActor(ownCommands, usageFilter) : null),
+    [ownCommands, usageFilter],
+  );
+  const usageActorCounts = useMemo(() => {
+    const counts = { agent: 0, human: 0 };
+    for (const command of ownCommands ?? []) {
+      if (command.actor === 'agent') counts.agent += 1;
+      else counts.human += 1;
+    }
+    return counts;
+  }, [ownCommands]);
+  const commandsByTask = useMemo(() => {
+    const map = new Map<string, CliCommandRecord[]>();
+    for (const task of ownTasks ?? []) {
+      const list = filterCliCommandsByTask(ownCommands ?? [], task.id);
+      if (list.length > 0) map.set(task.id, list);
+    }
+    return map;
+  }, [ownTasks, ownCommands]);
 
   function openDismiss(task: AgentTask) {
     setDeleteError(null);
@@ -515,6 +766,7 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
   const tabItems = [
     { id: 'setup', label: 'Set up agent', icon: KeyRound },
     { id: 'activity', label: 'Activity', icon: Activity, count: taskCount },
+    { id: 'usage', label: 'Usage', icon: Terminal, count: usageCount },
   ];
 
   return (
@@ -526,13 +778,15 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
           </span>
         }
         title="Agents"
-        description="Set up a coding agent with a ready-made playbook, then follow the work it reports to OpenGit. Tokens and the playbook stay between you and your instance."
+        description="Set up a coding agent with a CLI-first playbook, follow the work it reports to OpenGit, and see which CLI commands agents and humans ran. Tokens and the playbook stay between you and your instance."
       />
 
       <Tabs
         items={tabItems}
         value={tab}
-        onChange={(id) => changeTab(id === 'activity' ? 'activity' : 'setup')}
+        onChange={(id) =>
+          changeTab(id === 'activity' ? 'activity' : id === 'usage' ? 'usage' : 'setup')
+        }
         ariaLabel="Agents workspace"
       />
 
@@ -633,7 +887,7 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
 
           <SettingsCard
             title="3 · Create agent token"
-            description="The agent uses a Forgejo personal access token for Git and for reporting its task progress."
+            description="The agent uses a Forgejo personal access token for Git, the OpenGit CLI and reporting its task progress. The token is shown once here."
           >
             {createError != null && <LiveFormError error={createError} />}
 
@@ -710,10 +964,34 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
           </SettingsCard>
 
           <SettingsCard
-            title="4 · Prompt for your agent"
+            title="4 · Install the CLI"
+            description="The OpenGit CLI wraps clone, task reporting, commits and pull requests. It is optional: the generated playbook also includes a raw git + curl fallback."
+          >
+            <div className="lag-cli-install">
+              <pre className="lag-cli-install__cmd mono">
+                <code>{AGENT_CLI_INSTALL_COMMAND}</code>
+              </pre>
+              <CopyButton
+                value={AGENT_CLI_INSTALL_COMMAND}
+                label="Copy install command"
+                copiedLabel="Install command copied"
+                showLabel
+              />
+            </div>
+            <p className="field-hint lag-cli-install__hint">
+              The CLI is distributed as a GitHub release tarball and installs as{' '}
+              <code className="mono">opengit</code>. Agent mode is set with{' '}
+              <code className="mono">OPENGIT_AGENT</code>; unset it for human mode.{' '}
+              <code className="mono">OPENGIT_REPO</code> selects the repository, and no
+              version is pinned.
+            </p>
+          </SettingsCard>
+
+          <SettingsCard
+            title="5 · Prompt for your agent"
             description={
               selectedRepo
-                ? `A reusable playbook for ${repoDisplayName(selectedRepo)}. Save it alongside the repository so every run follows the same rules.`
+                ? `A CLI-first reusable playbook for ${repoDisplayName(selectedRepo)} with a raw git + curl fallback. Save it alongside the repository so every run follows the same rules.`
                 : 'Choose a repository first; the prompt uses its real details.'
             }
           >
@@ -747,6 +1025,13 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
                     <code>{selectedAgent.runHint}</code>
                   </pre>
                 </div>
+
+                <p className="field-hint lag-prompt__hint">
+                  The playbook uses the optional OpenGit CLI first and keeps a raw git +
+                  curl fallback. <code className="mono">OPENGIT_AGENT</code> marks CLI usage
+                  as agent mode; unset it for human mode. The token is never included in the
+                  playbook.
+                </p>
 
                 <div className="lag-prompt">
                   <div className="lag-prompt__head">
@@ -790,7 +1075,7 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
             </div>
           </div>
         </div>
-      ) : (
+      ) : tab === 'activity' ? (
         <div className="lag-activity">
           {tasks === null ? (
             tasksError != null ? (
@@ -864,10 +1149,141 @@ export function LiveAgentsWorkspace({ user, instance }: LiveAgentsWorkspaceProps
                     <AgentTaskCard
                       key={task.id}
                       task={task}
+                      commands={commandsByTask.get(task.id) ?? []}
                       onDismiss={openDismiss}
                     />
                   ))}
                 </div>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="lag-usage">
+          {commands === null ? (
+            commandsError != null ? (
+              <LiveErrorCard
+                title="Couldn’t load CLI usage"
+                error={commandsError}
+                onRetry={() => void loadCommands()}
+                retrying={commandsRefreshing}
+                hint={
+                  <span>
+                    Loaded from{' '}
+                    <span className="mono">GET /api/agents/commands?limit=200</span>. Only
+                    your own CLI usage is shown.
+                  </span>
+                }
+              />
+            ) : (
+              <UsageSkeleton />
+            )
+          ) : (
+            <>
+              <div className="lag-usage__bar">
+                <div className="lag-usage__intro">
+                  <h2 className="lag-usage__title">
+                    <Terminal />
+                    CLI usage
+                  </h2>
+                  <p className="lag-usage__desc">
+                    Which commands were run, by agents and humans.
+                  </p>
+                </div>
+                <div className="lag-usage__controls">
+                  <SegmentedControl
+                    value={usageFilter}
+                    onChange={setUsageFilter}
+                    options={[
+                      { value: 'all', label: 'All' },
+                      { value: 'agent', label: 'Agents' },
+                      { value: 'human', label: 'Humans' },
+                    ]}
+                    ariaLabel="Filter CLI usage by actor"
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => void loadCommands()}
+                    loading={commandsRefreshing}
+                  >
+                    <RefreshCw />
+                    Refresh
+                  </Button>
+                </div>
+              </div>
+
+              {commandsRefreshError != null && (
+                <div className="lag-inline-note lag-inline-note--warning" role="status">
+                  <AlertTriangle />
+                  <span>
+                    Couldn’t refresh CLI usage — showing the last loaded commands.{' '}
+                    {errorMessage(commandsRefreshError)}
+                  </span>
+                  <button
+                    type="button"
+                    className="ops-link-button"
+                    onClick={() => void loadCommands()}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              <div className="lag-usage__summary ops-muted">
+                <Terminal />
+                <span>
+                  {filteredCommands?.length ?? 0}{' '}
+                  {(filteredCommands?.length ?? 0) === 1 ? 'command' : 'commands'}
+                  {usageFilter !== 'all' && ownCommands
+                    ? ` of ${ownCommands.length}`
+                    : ''}{' '}
+                  · {usageActorCounts.agent} by agents · {usageActorCounts.human} by humans
+                </span>
+              </div>
+
+              {ownCommands && ownCommands.length === 0 ? (
+                <div className="card lag-empty-card">
+                  <EmptyState
+                    icon={Terminal}
+                    title="No CLI usage yet"
+                    body={
+                      <>
+                        Install the CLI and run your agent's playbook, or run{' '}
+                        <code className="mono">opengit</code> as a human. Usage records
+                        contain redacted arguments and never the token.
+                      </>
+                    }
+                    actions={
+                      <Button variant="primary" onClick={() => changeTab('setup')}>
+                        <KeyRound />
+                        Set up an agent
+                      </Button>
+                    }
+                  />
+                </div>
+              ) : filteredCommands && filteredCommands.length === 0 ? (
+                <div className="card lag-empty-card">
+                  <EmptyState
+                    icon={Terminal}
+                    title={
+                      usageFilter === 'agent'
+                        ? 'No agent CLI usage yet'
+                        : 'No human CLI usage yet'
+                    }
+                    body="Switch the filter to see the other CLI commands, or run the CLI with the matching mode."
+                    actions={
+                      <Button onClick={() => setUsageFilter('all')}>
+                        Show all commands
+                      </Button>
+                    }
+                  />
+                </div>
+              ) : (
+                <ul className="lag-usage__list">
+                  {(filteredCommands ?? []).map((command) => (
+                    <CliUsageRow key={command.id} command={command} />
+                  ))}
+                </ul>
               )}
             </>
           )}

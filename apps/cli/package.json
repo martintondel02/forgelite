@@ -1,0 +1,26 @@
+{
+  "name": "@opengit/cli",
+  "version": "0.8.0",
+  "description": "Official command-line client for OpenGit: agent tasks, AGit pull requests, and git helpers",
+  "type": "module",
+  "bin": {
+    "opengit": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2"
+  }
+}

@@ -142,6 +142,20 @@ describe('loadConfig', () => {
     expect(() => loadConfig(testEnv({ RATE_LIMIT_API_MAX_PER_MINUTE: '0' }))).toThrow(ConfigError)
   })
 
+  it('defaults the agent command limiter and accepts an override', () => {
+    expect(testConfig().rateLimitAgentCommandMaxPerMinute).toBe(240)
+    expect(
+      loadConfig(testEnv({ RATE_LIMIT_AGENT_COMMAND_MAX_PER_MINUTE: '120' }))
+        .rateLimitAgentCommandMaxPerMinute,
+    ).toBe(120)
+    expect(() =>
+      loadConfig(testEnv({ RATE_LIMIT_AGENT_COMMAND_MAX_PER_MINUTE: '0' })),
+    ).toThrow(ConfigError)
+    expect(() =>
+      loadConfig(testEnv({ RATE_LIMIT_AGENT_COMMAND_MAX_PER_MINUTE: '1000001' })),
+    ).toThrow(ConfigError)
+  })
+
   it('adds Vite dev origins only for non-secure cookies', () => {
     const dev = loadConfig(testEnv({ COOKIE_SECURE: 'false' }))
     expect(dev.allowedOrigins).toContain('http://127.0.0.1:5173')

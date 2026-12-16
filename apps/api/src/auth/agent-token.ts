@@ -3,7 +3,7 @@ import { APP_VERSION } from '../version.js'
 
 /**
  * Live verification of Forgejo personal access tokens presented by coding
- * agents on `/api/agent/tasks`.
+ * agents on the Bearer-only `/api/agent/*` routes.
  *
  * The BFF never stores or logs the token. Each cache miss verifies it against
  * `GET {baseUrl}/api/v1/user` with `Authorization: token <pat>` (the upstream

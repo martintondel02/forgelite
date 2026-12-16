@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { AgentTask } from '@opengit/shared';
+import type { AgentTask, CliCommandRecord } from '@opengit/shared';
 import {
   AGENT_CATALOG,
   DEFAULT_AGENT_ID,
@@ -8,23 +8,41 @@ import {
   type AgentCatalogEntry,
 } from '../src/live/agents/agent-catalog.ts';
 import {
+  AGENT_CLI_INSTALL_COMMAND,
   AGENT_TASK_EVENT_LIMIT,
   AGENT_TASK_STATUS_VALUES,
+  CLI_COMMAND_LIST_LIMIT,
   agentPullHref,
   agentStatusLabel,
   agentStatusTone,
   agentTaskPullHref,
   buildAgentPrompt,
   buildAgentTokenName,
+  cliActorLabel,
+  cliActorTone,
+  cliExitFailed,
+  cliExitLabel,
+  cliExitTone,
   filterAgentTasksByLogin,
+  filterCliCommandsByActor,
+  filterCliCommandsByLogin,
+  filterCliCommandsByTask,
+  formatCliArgs,
+  formatCliDuration,
   isAgentTaskId,
+  isCliActor,
+  isCliCommandId,
   normalizeAgentAppUrl,
   normalizeAgentGitBaseUrl,
   normalizeAgentRepo,
   normalizeAgentTask,
   normalizeAgentTaskEvents,
   normalizeAgentTaskList,
+  normalizeCliCommand,
+  normalizeCliCommandArgs,
+  normalizeCliCommandList,
   sortAgentTasks,
+  sortCliCommands,
 } from '../src/live/agents/agents-format.ts';
 
 /**
@@ -62,6 +80,27 @@ function makeTask(overrides: Partial<AgentTask> = {}): AgentTask {
     createdAt: '2026-12-15T10:00:00.000Z',
     updatedAt: '2026-12-15T11:00:00.000Z',
     events: [],
+    ...overrides,
+  };
+}
+
+const CMD_A = 'cmd_0123456789abcdef01234567';
+const CMD_B = 'cmd_fedcba9876543210fedcba98';
+
+function makeCliCommand(overrides: Partial<CliCommandRecord> = {}): CliCommandRecord {
+  return {
+    id: CMD_A,
+    login: 'elena-k',
+    actor: 'agent',
+    agent: 'DeepSeek Harness',
+    command: 'task start',
+    args: ['--title=…'],
+    repo: 'nimbus-labs/nimbus',
+    branch: 'fix/parser',
+    taskId: ID_A,
+    exitCode: 0,
+    durationMs: 1200,
+    createdAt: '2026-12-15T12:00:00.000Z',
     ...overrides,
   };
 }
@@ -136,9 +175,36 @@ test('the prompt contains real context, the env block, clone/credential helper a
     assert.ok(prompt.includes('export OPENGIT_GIT_URL="https://git.example.test"'));
     assert.ok(prompt.includes('export OPENGIT_USER="elena-k"'));
     assert.ok(prompt.includes('export OPENGIT_TOKEN="<your agent token>"'));
+    assert.ok(prompt.includes('export OPENGIT_REPO="nimbus-labs/nimbus"'));
+    assert.ok(prompt.includes(`export OPENGIT_AGENT="${agent.name}"`));
+    assert.ok(prompt.includes('OPENGIT_NO_USAGE=1'));
+    assert.ok(prompt.includes('`OPENGIT_AGENT` marks CLI usage as agent mode'));
+    assert.ok(prompt.includes('Unset it for human mode; the same commands work.'));
+    assert.ok(prompt.includes('Usage records contain redacted arguments and never the token.'));
+    assert.ok(prompt.includes('shown only once'));
     assert.equal(/Bearer [A-Za-z0-9_-]{8,}/.test(prompt), false, `${agent.id}: no bearer secret`);
     assert.equal(prompt.includes('flt_pat_'), false);
     assert.equal(prompt.toLowerCase().includes('never print, commit or paste the token'), true);
+
+    /* CLI-first playbook: install command and workflow commands. */
+    assert.ok(prompt.includes(AGENT_CLI_INSTALL_COMMAND), `${agent.id}: CLI install`);
+    assert.ok(prompt.includes('## Install the OpenGit CLI'));
+    assert.ok(prompt.includes('## CLI workflow'));
+    assert.ok(prompt.includes('## Fallback: raw git + API'));
+    assert.ok(prompt.includes('opengit clone "$OPENGIT_REPO"'));
+    assert.ok(prompt.includes('opengit task start --title "<short task>"'));
+    assert.ok(prompt.includes('opengit status'));
+    assert.ok(prompt.includes('opengit commit -m "feat: <summary>"'));
+    assert.ok(
+      prompt.includes(
+        'opengit pr create --title "<PR title>" --description "<one-line summary>"',
+      ),
+    );
+    assert.ok(prompt.includes('opengit task done --summary "<outcome>"'));
+    assert.ok(prompt.includes('`--pr <number>`'));
+    assert.ok(prompt.includes('plain `git commit` is still allowed'));
+    assert.ok(prompt.includes(`OpenGit-Agent: ${agent.name}`));
+    assert.ok(prompt.includes(`export OPENGIT_AGENT="${agent.name}"`));
 
     /* Clone via credential helper, then repo-local helper config. */
     assert.ok(
@@ -326,6 +392,259 @@ test('a slash-containing default branch is supported in the AGit refspec', () =>
   assert.ok(prompt);
   assert.ok(prompt?.includes('Default branch: `release/1.0`'));
   assert.ok(prompt?.includes('HEAD:refs/for/release/1.0/<topic>'));
+});
+
+/* ------------------------------- CLI usage --------------------------- */
+
+test('the CLI install command is the latest GitHub release tarball with no fake version pin', () => {
+  assert.equal(
+    AGENT_CLI_INSTALL_COMMAND,
+    'npm install -g https://github.com/martintondel02/opengit/releases/latest/download/opengit-cli.tgz',
+  );
+  assert.ok(AGENT_CLI_INSTALL_COMMAND.includes('/releases/latest/download/opengit-cli.tgz'));
+  assert.equal(/\/releases\/download\/v?\d+\.\d+\.\d+/.test(AGENT_CLI_INSTALL_COMMAND), false);
+});
+
+test('normalizeCliCommand keeps valid fields, bounds args and sanitises optional values', () => {
+  const command = normalizeCliCommand({
+    ...makeCliCommand(),
+    args: ['--title=…', '', 'x'.repeat(500), 42],
+    repo: '../evil',
+    branch: 'b'.repeat(500),
+    taskId: 'not-a-task',
+    exitCode: 300,
+    durationMs: -1,
+    unknownField: 'dropped',
+  });
+
+  assert.ok(command);
+  assert.equal(command?.id, CMD_A);
+  assert.equal(command?.args.length, 2);
+  assert.equal(command?.args[0], '--title=…');
+  assert.equal(command?.args[1]?.length, 200);
+  assert.equal(command?.repo, null);
+  assert.equal(command?.branch?.length, 200);
+  assert.equal(command?.taskId, null);
+  assert.equal(command?.exitCode, null);
+  assert.equal(command?.durationMs, null);
+  assert.equal('unknownField' in (command ?? {}), false);
+
+  /* Human rows never keep a self-declared agent label. */
+  assert.equal(
+    normalizeCliCommand(makeCliCommand({ actor: 'human', agent: 'Sneaky' }))?.agent,
+    null,
+  );
+  assert.equal(
+    normalizeCliCommand(makeCliCommand({ actor: 'agent', agent: '   ' }))?.agent,
+    null,
+  );
+  assert.equal(normalizeCliCommand(makeCliCommand({ exitCode: 1 }))?.exitCode, 1);
+  assert.equal(normalizeCliCommand(makeCliCommand({ exitCode: -129 }))?.exitCode, null);
+  assert.equal(normalizeCliCommand(makeCliCommand({ exitCode: -128 }))?.exitCode, -128);
+  assert.equal(normalizeCliCommand(makeCliCommand({ exitCode: 255 }))?.exitCode, 255);
+  assert.equal(normalizeCliCommand(makeCliCommand({ exitCode: 256 }))?.exitCode, null);
+  assert.equal(normalizeCliCommand(makeCliCommand({ durationMs: 0 }))?.durationMs, 0);
+  assert.equal(
+    normalizeCliCommand(makeCliCommand({ durationMs: 86_400_001 }))?.durationMs,
+    null,
+  );
+
+  const manyArgs = normalizeCliCommandArgs(
+    Array.from({ length: 40 }, (_, index) => `--arg${index}=…`),
+  );
+  assert.equal(manyArgs.length, 20);
+});
+
+test('normalizeCliCommand drops rows with invalid required fields', () => {
+  for (const id of [
+    'cmd_',
+    'cmd_0123',
+    'cmd_0123456789abcdef0123456',
+    'cmd_0123456789abcdef012345678',
+    'cmd_0123456789ABCDEF01234567',
+    'agt_0123456789abcdef01234567',
+    'other_0123456789abcdef01234567',
+    '',
+  ]) {
+    assert.equal(normalizeCliCommand(makeCliCommand({ id })), null, `id ${id}`);
+  }
+
+  for (const actor of ['root', '', null, undefined]) {
+    assert.equal(
+      normalizeCliCommand({ ...makeCliCommand(), actor }),
+      null,
+      `actor ${String(actor)}`,
+    );
+  }
+
+  for (const command of [
+    '',
+    '1task',
+    '-task',
+    'task start; rm -rf /',
+    'task start\nrm',
+    'task $HOME',
+    'a'.repeat(81),
+  ]) {
+    assert.equal(
+      normalizeCliCommand(makeCliCommand({ command })),
+      null,
+      `command ${JSON.stringify(command)}`,
+    );
+  }
+
+  /* The BFF allows mixed case, underscores and repeated spaces. */
+  assert.equal(
+    normalizeCliCommand(makeCliCommand({ command: 'Task_Start-2  config' }))?.command,
+    'Task_Start-2  config',
+  );
+
+  for (const createdAt of ['', 'not-a-date', null]) {
+    assert.equal(
+      normalizeCliCommand({ ...makeCliCommand(), createdAt }),
+      null,
+      `createdAt ${String(createdAt)}`,
+    );
+  }
+
+  assert.equal(normalizeCliCommand({ ...makeCliCommand(), login: '' }), null);
+  assert.equal(normalizeCliCommand({ ...makeCliCommand(), args: '--title=…' }), null);
+  assert.equal(normalizeCliCommand(null), null);
+  assert.equal(normalizeCliCommand('nope'), null);
+});
+
+test('normalizeCliCommandList handles envelopes/bare arrays, dedupes, sorts newest first and caps', () => {
+  const list = normalizeCliCommandList({
+    items: [
+      makeCliCommand({ id: CMD_A, command: 'clone', createdAt: '2026-12-15T10:00:00.000Z' }),
+      makeCliCommand({ id: CMD_B, command: 'pr create', createdAt: '2026-12-15T12:00:00.000Z' }),
+      makeCliCommand({
+        id: CMD_B,
+        command: 'duplicate older',
+        createdAt: '2026-12-15T11:00:00.000Z',
+      }),
+      { id: 'cmd_bad', actor: 'agent', command: 'status', createdAt: '2026-12-15T12:00:00.000Z' },
+      null,
+      'nope',
+    ],
+    generatedAt: '2026-12-15T12:00:00.000Z',
+  });
+
+  assert.deepEqual(
+    list?.map((command) => [command.id, command.command]),
+    [
+      [CMD_B, 'pr create'],
+      [CMD_A, 'clone'],
+    ],
+  );
+  assert.equal(list?.length, 2);
+
+  const bare = normalizeCliCommandList([makeCliCommand({ id: CMD_A })]);
+  assert.deepEqual(bare?.map((command) => command.id), [CMD_A]);
+
+  assert.equal(normalizeCliCommandList({}), null);
+  assert.equal(normalizeCliCommandList({ items: 'nope' }), null);
+  assert.equal(normalizeCliCommandList(null), null);
+  assert.equal(normalizeCliCommandList('nope'), null);
+
+  const rows = Array.from({ length: CLI_COMMAND_LIST_LIMIT + 10 }, (_, index) =>
+    makeCliCommand({
+      id: `cmd_${index.toString(16).padStart(24, '0')}`,
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+    }),
+  );
+  const capped = normalizeCliCommandList(rows);
+  assert.equal(capped?.length, CLI_COMMAND_LIST_LIMIT);
+  assert.equal(
+    capped?.[0]?.id,
+    `cmd_${(CLI_COMMAND_LIST_LIMIT + 9).toString(16).padStart(24, '0')}`,
+  );
+  assert.equal(capped?.[CLI_COMMAND_LIST_LIMIT - 1]?.id, `cmd_${(10).toString(16).padStart(24, '0')}`);
+});
+
+test('sortCliCommands orders newest first, then id, without mutating input', () => {
+  const older = makeCliCommand({ id: CMD_B, createdAt: '2026-12-15T10:00:00.000Z' });
+  const newer = makeCliCommand({ id: CMD_A, createdAt: '2026-12-15T12:00:00.000Z' });
+  const input = [older, newer];
+  assert.deepEqual(sortCliCommands(input).map((command) => command.id), [CMD_A, CMD_B]);
+  assert.deepEqual(input.map((command) => command.id), [CMD_B, CMD_A]);
+
+  const sameTimeA = makeCliCommand({ id: CMD_A, createdAt: '2026-12-15T12:00:00.000Z' });
+  const sameTimeB = makeCliCommand({ id: CMD_B, createdAt: '2026-12-15T12:00:00.000Z' });
+  assert.deepEqual(
+    sortCliCommands([sameTimeB, sameTimeA]).map((command) => command.id),
+    [CMD_A, CMD_B],
+  );
+});
+
+test('CLI filter helpers select by login, actor and task', () => {
+  const own = makeCliCommand({ id: CMD_A, login: 'elena-k', actor: 'agent', taskId: ID_A });
+  const other = makeCliCommand({ id: CMD_B, login: 'someone-else', actor: 'human', taskId: ID_B });
+
+  assert.deepEqual(
+    filterCliCommandsByLogin([own, other], 'Elena-K').map((command) => command.id),
+    [CMD_A],
+  );
+  assert.deepEqual(filterCliCommandsByLogin([own], ''), []);
+  assert.deepEqual(filterCliCommandsByLogin([own], 'nobody'), []);
+
+  assert.deepEqual(
+    filterCliCommandsByActor([own, other], 'all').map((command) => command.id),
+    [CMD_A, CMD_B],
+  );
+  assert.deepEqual(
+    filterCliCommandsByActor([own, other], 'agent').map((command) => command.id),
+    [CMD_A],
+  );
+  assert.deepEqual(
+    filterCliCommandsByActor([own, other], 'human').map((command) => command.id),
+    [CMD_B],
+  );
+
+  assert.deepEqual(
+    filterCliCommandsByTask([own, other], ID_A).map((command) => command.id),
+    [CMD_A],
+  );
+  assert.deepEqual(filterCliCommandsByTask([own, other], 'not-a-task'), []);
+});
+
+test('CLI actor, exit, args and duration presentation helpers', () => {
+  assert.equal(cliActorLabel('agent'), 'Agent');
+  assert.equal(cliActorLabel('human'), 'Human');
+  assert.equal(cliActorTone('agent'), 'info');
+  assert.equal(cliActorTone('human'), 'muted');
+
+  assert.equal(cliExitLabel(0), 'Success');
+  assert.equal(cliExitLabel(1), 'Failed · exit 1');
+  assert.equal(cliExitLabel(null), 'Exit unknown');
+  assert.equal(cliExitTone(0), 'success');
+  assert.equal(cliExitTone(2), 'danger');
+  assert.equal(cliExitTone(null), 'muted');
+  assert.equal(cliExitFailed(0), false);
+  assert.equal(cliExitFailed(2), true);
+  assert.equal(cliExitFailed(null), false);
+
+  assert.equal(isCliActor('agent'), true);
+  assert.equal(isCliActor('human'), true);
+  assert.equal(isCliActor('robot'), false);
+  assert.equal(isCliCommandId(CMD_A), true);
+  assert.equal(isCliCommandId('cmd_0123'), false);
+
+  assert.equal(formatCliArgs(['--title=…', '--agent=…']), '--title=… --agent=…');
+  assert.equal(formatCliArgs(['  --flag  ', '', 7 as unknown as string]), '--flag');
+  assert.equal(formatCliArgs(null), '');
+  assert.equal(formatCliArgs(undefined), '');
+  assert.equal(normalizeCliCommandArgs(['a', 1, '', 'b']).length, 2);
+
+  assert.equal(formatCliDuration(850), '850ms');
+  assert.equal(formatCliDuration(1000), '1.0s');
+  assert.equal(formatCliDuration(1200), '1.2s');
+  assert.equal(formatCliDuration(12_000), '12s');
+  assert.equal(formatCliDuration(65_000), '1m 5s');
+  assert.equal(formatCliDuration(3_600_000), '1h');
+  assert.equal(formatCliDuration(null), null);
+  assert.equal(formatCliDuration(-1), null);
+  assert.equal(formatCliDuration(Number.NaN), null);
 });
 
 /* ---------------------------- Token naming --------------------------- */

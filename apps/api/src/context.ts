@@ -18,6 +18,11 @@ import {
   PostgresAgentTaskStore,
   type AgentTaskStore,
 } from './auth/agent-task-store.js'
+import {
+  InMemoryCliCommandStore,
+  PostgresCliCommandStore,
+  type CliCommandStore,
+} from './auth/cli-command-store.js'
 import { AgentTokenVerifier } from './auth/agent-token.js'
 import {
   ForgejoClient,
@@ -36,6 +41,8 @@ export interface AppDependencies {
   threadResolutionStore?: ThreadResolutionStore
   /** Agent task store override (tests); derived from DATABASE_URL otherwise. */
   agentTaskStore?: AgentTaskStore
+  /** CLI usage store override (tests); derived from DATABASE_URL otherwise. */
+  cliCommandStore?: CliCommandStore
   forgejoFetch?: typeof fetch
   oidcFetch?: typeof fetch
   now?: () => number
@@ -74,6 +81,11 @@ export class Services {
    * configured, in-memory otherwise. Never stores agent tokens.
    */
   readonly agentTasks: AgentTaskStore
+  /**
+   * CLI usage reports. PostgreSQL-backed when DATABASE_URL is configured,
+   * in-memory otherwise. Never stores agent tokens.
+   */
+  readonly cliCommands: CliCommandStore
   /** Verifies agent PATs live against Forgejo; caches only positive logins by token hash. */
   readonly agentTokens: AgentTokenVerifier
 
@@ -109,6 +121,11 @@ export class Services {
       (config.databaseUrl
         ? new PostgresAgentTaskStore({ connectionString: config.databaseUrl })
         : new InMemoryAgentTaskStore())
+    this.cliCommands =
+      deps.cliCommandStore ??
+      (config.databaseUrl
+        ? new PostgresCliCommandStore({ connectionString: config.databaseUrl })
+        : new InMemoryCliCommandStore())
     this.agentTokens = new AgentTokenVerifier({
       baseUrl: config.forgejoInternalUrl,
       fetchImpl: this.forgejoFetch,
@@ -280,6 +297,9 @@ export class Services {
     if (this.agentTasks instanceof PostgresAgentTaskStore) {
       await this.agentTasks.initialize()
     }
+    if (this.cliCommands instanceof PostgresCliCommandStore) {
+      await this.cliCommands.initialize()
+    }
   }
 
   async dispose(): Promise<void> {
@@ -287,5 +307,6 @@ export class Services {
     if (this.store instanceof PostgresSessionStore) await this.store.dispose()
     await this.threadResolutions.dispose()
     await this.agentTasks.dispose()
+    await this.cliCommands.dispose()
   }
 }
