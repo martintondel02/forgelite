@@ -211,10 +211,14 @@ export interface CompareSummary {
   filesLabel: string;
   truncatedCommits: boolean;
   truncationNotice: string;
+  filesTruncated: boolean;
+  fileTruncationNotice: string;
 }
 
 export function summarizeCompare(
-  compare: Pick<RepoCompareResponse, 'totalCommits' | 'commits' | 'files'>,
+  compare: Pick<RepoCompareResponse, 'totalCommits' | 'commits' | 'files'> & {
+    filesTruncated?: boolean;
+  },
 ): CompareSummary {
   const totalSource = Number(compare.totalCommits);
   const total =
@@ -222,12 +226,17 @@ export function summarizeCompare(
   const shown = compare.commits.length;
   const fileCount = compare.files.length;
   const truncatedCommits = total > shown;
+  const filesTruncated = compare.filesTruncated === true;
   return {
     commitsLabel: `${total} ${total === 1 ? 'commit' : 'commits'}`,
     filesLabel: `${fileCount} ${fileCount === 1 ? 'file' : 'files'} changed`,
     truncatedCommits,
     truncationNotice: truncatedCommits
       ? `Showing the first ${shown} of ${total} commits.`
+      : '',
+    filesTruncated,
+    fileTruncationNotice: filesTruncated
+      ? `Only the first ${fileCount} affected files are shown.`
       : '',
   };
 }

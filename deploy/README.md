@@ -74,6 +74,9 @@ openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
 # OIDC_CLIENT_SECRET=bootstrap-pending-secret). This lets preflight pass and
 # brings up Forgejo/Caddy so you can create the OAuth app; app sign-in at
 # APP_HOST will fail until step 2.2 replaces them with the real values.
+# Do NOT choose a bootstrap value containing words the BFF rejects as
+# placeholders: change-me, replace-me, placeholder, example, secret-here or
+# generate-me (the production config refuses those).
 # Then build the BFF database URL with the SAME OPENGIT_DB_PASSWORD:
 #   OPENGIT_DATABASE_URL=postgres://opengit_app:<that-password>@db:5432/opengit
 

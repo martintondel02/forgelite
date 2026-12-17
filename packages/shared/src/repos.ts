@@ -166,6 +166,8 @@ export interface RepoCompareResponse {
   commits: RepoCommitSummary[]
   /** Files affected between base and head (paths and status; Forgejo's compare API has no hunks). */
   files: RepoCompareFile[]
+  /** True when more affected files exist than the bounded `files` list contains. */
+  filesTruncated: boolean
   /** An open pull request already targeting this base/head pair, when one exists. */
   existingPull: RepoCompareExistingPull | null
   canOpenPullRequest: boolean

@@ -216,6 +216,12 @@ export interface ForgejoPullRef {
   ref?: string
   sha?: string
   label?: string
+  /** Head/base repository on Forgejo; a fork PR has a different head repo. */
+  repo?: {
+    full_name?: string
+    name?: string
+    owner?: ForgejoUser | null
+  } | null
 }
 
 export interface ForgejoPullRequest {

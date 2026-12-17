@@ -236,7 +236,7 @@ export function GeneralSettingsSection({
   }
 
   async function save() {
-    if (!settings || !draft || saving || !canAdmin) return;
+    if (!settings || !draft || saving || archiving || deleting || !canAdmin) return;
     setTouched({ description: true, website: true, defaultBranch: true });
     const errors = validateRepoGeneralSettingsDraft(draft);
     if (hasRepoGeneralSettingsFieldErrors(errors)) {
@@ -293,7 +293,7 @@ export function GeneralSettingsSection({
   }
 
   async function confirmArchive() {
-    if (archiveTarget === null || archiving || !settings) return;
+    if (archiveTarget === null || archiving || saving || deleting || !settings) return;
     setArchiving(true);
     setArchiveError(null);
     try {
@@ -336,7 +336,7 @@ export function GeneralSettingsSection({
   }
 
   async function confirmDelete() {
-    if (!settings || deleting || !canAdmin) return;
+    if (!settings || deleting || saving || archiving || !canAdmin) return;
     if (deleteConfirm !== settings.fullName) return;
     setDeleting(true);
     setDeleteError(null);
@@ -710,7 +710,7 @@ export function GeneralSettingsSection({
           variant="primary"
           onClick={() => void save()}
           loading={saving}
-          disabled={!canAdmin || !dirty || clientInvalid}
+          disabled={!canAdmin || !dirty || clientInvalid || saving || archiving || deleting}
         >
           <Save /> Save changes
         </Button>
@@ -736,7 +736,7 @@ export function GeneralSettingsSection({
             <Button
               variant={archived ? 'primary' : 'default'}
               onClick={() => openArchive(!archived)}
-              disabled={!canAdmin}
+              disabled={!canAdmin || saving || archiving || deleting}
             >
               {archived ? <ArchiveRestore /> : <Archive />}{' '}
               {archived ? 'Unarchive' : 'Archive repository'}
@@ -751,7 +751,11 @@ export function GeneralSettingsSection({
                 branches, issues, pull requests and workflow history. This cannot be undone.
               </div>
             </div>
-            <Button variant="danger" onClick={openDelete} disabled={!canAdmin}>
+            <Button
+              variant="danger"
+              onClick={openDelete}
+              disabled={!canAdmin || saving || archiving || deleting}
+            >
               <Trash2 /> Delete repository
             </Button>
           </div>
@@ -833,7 +837,13 @@ export function GeneralSettingsSection({
               form="live-delete-repository-form"
               variant="danger"
               loading={deleting}
-              disabled={!canAdmin || deleteConfirm !== settings.fullName}
+              disabled={
+                !canAdmin ||
+                deleteConfirm !== settings.fullName ||
+                saving ||
+                archiving ||
+                deleting
+              }
             >
               <Trash2 /> Delete repository
             </Button>

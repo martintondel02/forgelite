@@ -17,7 +17,7 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 
 ## What is verified locally
 
-- Full monorepo typecheck and build; 907 tests (421 API + 67 CLI + 419 web, plus 3 opt-in live-Postgres tests that are skipped without a database); the static deployment validator (197 checks).
+- Full monorepo typecheck and build; 909 tests (423 API + 67 CLI + 419 web, plus 3 opt-in live-Postgres tests that are skipped without a database); the static deployment validator (197 checks).
 - Production image build with Podman and a container runtime smoke test.
 - Full OIDC `id_token` login against a real Forgejo 17.0.3 instance, followed by authenticated `/api/session`, dashboard and repository tree/file/raw reads.
 - The `/agents` flow end to end against real Forgejo 17.0.3 (v0.7.0): agent token creation, generated playbook, a simulated shell agent that cloned with the token, pushed via AGit, opened a PR, reported the task and appeared in Activity with a working PR link. The same pass exposed and fixed stale zero PR stats on AGit PRs.
@@ -39,7 +39,7 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 
 ## Known deliberate gaps
 
-- The web SPA is still on the prototype's custom router in demo mode; production data uses the live path (including the new `/new`, `/commits`, `/commit/:sha`, `/compare` and general `/settings` repo routes).
+- The web SPA is still on the prototype's custom router in demo mode; production data uses the live path (including the new `/new`, `/commits`, `/commit/:sha`, `/compare` and `/repos/:owner/:repo/settings[/general]` routes).
 - The BFF uses PostgreSQL when `DATABASE_URL` is configured (Compose does); the in-memory store remains the local fallback.
 - Blame, whitespace filtering, webhook delivery history, cross-repo file search, Actions mutation commands, native review-thread resolve, repository rename/transfer/fork, repo Access/Integrations settings and a runner-backed Actions browser pass still need work. Real-Forgejo browser smokes are recorded in `docs/verification.md` (11/11 general, 7/7 agents, 13/13 CLI + usage, 11/11 v0.9.0 repository/commits/compare).
 - Repository General settings cover description, website, visibility, default branch, Issues/Pull-request toggles, archive/unarchive and delete. Repository rename/transfer/fork, Access/team management and Integrations remain in the Forgejo UI. Creation initializes a README only (no `.gitignore`/license templates).

@@ -208,6 +208,61 @@ export class ForgejoClient {
   }
 
   /**
+   * Fetch a text resource (commit/PR diffs) with a streaming byte cap. Only
+   * `maxBytes + 1` bytes are read from the upstream body before the stream is
+   * cancelled, so a huge diff cannot exhaust BFF memory; callers get the
+   * truncated prefix plus a `truncated` flag. Content-Length is checked first
+   * when present.
+   */
+  async getTextCapped(
+    path: string,
+    query: Record<string, ForgejoQueryValue> | undefined,
+    maxBytes: number,
+  ): Promise<ForgejoTextResponse & { truncated: boolean }> {
+    const response = await this.request(path, query, 'text/plain')
+    const meta = {
+      totalCount: this.readTotalCount(response),
+      contentType: response.headers.get('content-type'),
+      status: response.status,
+    }
+    if (response.body === null) {
+      const text = await response.text()
+      const buffer = Buffer.from(text, 'utf8')
+      return {
+        ...meta,
+        text: buffer.subarray(0, maxBytes).toString('utf8'),
+        truncated: buffer.byteLength > maxBytes,
+      }
+    }
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let read = 0
+    let truncated = false
+    try {
+      while (read <= maxBytes) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value === undefined || value.byteLength === 0) continue
+        const remaining = maxBytes + 1 - read
+        const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value
+        chunks.push(slice)
+        read += slice.byteLength
+        if (read > maxBytes) {
+          truncated = true
+          break
+        }
+      }
+    } finally {
+      if (truncated) {
+        await reader.cancel().catch(() => undefined)
+      }
+      reader.releaseLock()
+    }
+    const prefix = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).subarray(0, maxBytes)
+    return { ...meta, text: prefix.toString('utf8'), truncated }
+  }
+
+  /**
    * Fetch a raw file (used by the BFF raw-content proxy). Reads into memory
    * with a hard byte cap so a huge upstream file cannot exhaust the BFF.
    */

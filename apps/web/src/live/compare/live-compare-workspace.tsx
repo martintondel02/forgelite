@@ -705,10 +705,16 @@ export function LiveCompareWorkspace({
                       Files changed
                     </h2>
                     <span className="lcp-section__count">{summary.filesLabel}</span>
-                    <span className="lcp-section__note">
-                      Forgejo reports paths and status here. Line-by-line diffs are available in
-                      the pull request after you open it.
-                    </span>
+                    {summary.filesTruncated ? (
+                      <span className="lcp-section__note" role="status">
+                        {summary.fileTruncationNotice}
+                      </span>
+                    ) : (
+                      <span className="lcp-section__note">
+                        Forgejo reports paths and status here. Line-by-line diffs are available
+                        in the pull request after you open it.
+                      </span>
+                    )}
                   </div>
                   {compare.files.length === 0 ? (
                     <div className="panel lcp-empty-row">

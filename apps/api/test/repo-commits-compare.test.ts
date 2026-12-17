@@ -604,7 +604,7 @@ describe('GET /api/repos/:owner/:repo/compare', () => {
     expect(body.generatedAt).toEqual(expect.any(String))
     expect(seenCompare).toEqual(['/api/v1/repos/alice/demo/compare/main...feature'])
     expect(seenPullParams).toEqual([
-      { state: 'open', base: 'main', head: 'feature', limit: '5' },
+      { state: 'open', base: 'main', head: 'feature', limit: '50' },
     ])
     await app.close()
   })
@@ -667,7 +667,7 @@ describe('GET /api/repos/:owner/:repo/compare', () => {
       state: 'open',
       base: 'release/1',
       head: 'agent/pushopt',
-      limit: '5',
+      limit: '50',
     })
     await app.close()
   })
@@ -706,6 +706,46 @@ describe('GET /api/repos/:owner/:repo/compare', () => {
     })
     expect(body.canOpenPullRequest).toBe(false)
     expect(body.blockedReason).toBe('A pull request already exists for these branches.')
+    await app.close()
+  })
+
+  it('ignores a fork pull request whose head branch has the same name', async () => {
+    const forkPull = {
+      id: 71,
+      number: 9,
+      title: 'Fork feature into main',
+      state: 'open',
+      base: { ref: 'main', sha: 'main-sha', repo: { full_name: 'alice/demo' } },
+      head: {
+        ref: 'feature',
+        sha: 'fork-sha',
+        repo: { full_name: 'bob/demo', owner: { login: 'bob' }, name: 'demo' },
+      },
+    }
+    const sameRepoPull = {
+      id: 72,
+      number: 10,
+      title: 'Local feature',
+      state: 'open',
+      base: { ref: 'main', sha: 'main-sha', repo: { full_name: 'alice/demo' } },
+      head: {
+        ref: 'feature',
+        sha: 'feature-sha',
+        repo: { full_name: 'alice/demo', owner: { login: 'alice' }, name: 'demo' },
+      },
+    }
+    const { app, session } = await buildWithSession(
+      compareRoutes({ pulls: () => jsonResponse([forkPull, sameRepoPull]) }),
+    )
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/repos/alice/demo/compare',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(response.statusCode).toBe(200)
+    const body = response.json() as RepoCompareResponse
+    expect(body.existingPull?.number).toBe(10)
+    expect(body.canOpenPullRequest).toBe(false)
     await app.close()
   })
 
@@ -1124,20 +1164,73 @@ describe('POST /api/repos/:owner/:repo/pulls', () => {
     await app.close()
   })
 })
-
 describe('compare file dedupe', () => {
-  it('collapses per-commit compare file entries to one net status per path', async () => {
-    const { app, session } = await buildWithSession(
-      compareRoutes({
+  it('resolves duplicated per-commit entries against base/head existence', async () => {
+    const contentRespond = (url: URL) => {
+      const path = decodeURIComponent(url.pathname.split('/contents/')[1] ?? '')
+      const ref = url.searchParams.get('ref')
+      const present =
+        (path === 'src/a.ts' && ref === 'feature') ||
+        (path === 'gone.txt' && ref === 'main') ||
+        (path === 're-add.txt' && (ref === 'main' || ref === 'feature'))
+      return present
+        ? jsonResponse({ name: path, path })
+        : jsonResponse({ message: 'not found' }, { status: 404 })
+    }
+    const { app, session } = await buildWithSession([
+      ...compareRoutes({
         compare: () =>
           jsonResponse({
             total_commits: 2,
             commits: [commitA, commitB],
             files: [
+              // added then modified: exists at head only -> added
               { filename: 'src/a.ts', status: 'modified' },
               { filename: 'src/a.ts', status: 'added' },
+              // modified then deleted: exists at base only -> deleted
               { filename: 'gone.txt', status: 'removed' },
               { filename: 'gone.txt', status: 'modified' },
+              // added then removed: absent at both ends -> omit
+              { filename: 'cancelled.txt', status: 'added' },
+              { filename: 'cancelled.txt', status: 'removed' },
+              // modified then re-added: exists at both ends -> modified
+              { filename: 're-add.txt', status: 'added' },
+              { filename: 're-add.txt', status: 'modified' },
+            ],
+          }),
+      }),
+      {
+        method: 'GET',
+        path: (url) => url.pathname.startsWith('/api/v1/repos/alice/demo/contents/'),
+        respond: (url) => contentRespond(url),
+      },
+    ])
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/repos/alice/demo/compare?base=main&head=feature',
+      headers: { cookie: sessionCookieHeader(session) },
+    })
+    expect(response.statusCode).toBe(200)
+    const body = response.json() as RepoCompareResponse
+    expect(body.files).toEqual([
+      { path: 'src/a.ts', status: 'added' },
+      { path: 'gone.txt', status: 'deleted' },
+      { path: 're-add.txt', status: 'modified' },
+    ])
+    expect(body.filesTruncated).toBe(false)
+    await app.close()
+  })
+
+  it('falls back to a bounded status heuristic when existence lookups fail', async () => {
+    const { app, session } = await buildWithSession(
+      compareRoutes({
+        compare: () =>
+          jsonResponse({
+            total_commits: 1,
+            commits: [commitA],
+            files: [
+              { filename: 'dup.txt', status: 'modified' },
+              { filename: 'dup.txt', status: 'added' },
             ],
           }),
       }),
@@ -1149,10 +1242,7 @@ describe('compare file dedupe', () => {
     })
     expect(response.statusCode).toBe(200)
     const body = response.json() as RepoCompareResponse
-    expect(body.files).toEqual([
-      { path: 'src/a.ts', status: 'added' },
-      { path: 'gone.txt', status: 'deleted' },
-    ])
+    expect(body.files).toEqual([{ path: 'dup.txt', status: 'added' }])
     await app.close()
   })
 })

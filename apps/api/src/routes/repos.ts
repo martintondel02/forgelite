@@ -3,6 +3,7 @@ import type { FileResponse, SearchResponse, SearchResult, TreeResponse } from '@
 import type { Services } from '../context.js'
 import { requireSession } from '../plugins/session.js'
 import { TimedCache } from '../lib/cache.js'
+import { fetchAllBranches } from '../lib/forgejo-pagination.js'
 import { ApiError } from '../errors.js'
 import {
   RAW_DOWNLOAD_CSP,
@@ -75,9 +76,7 @@ export function registerRepoRoutes(app: FastifyInstance, services: Services): vo
     const base = repoApiPath(owner, repo)
 
     const [branchesRaw, tagsRaw, commitsRaw] = await Promise.all([
-      client
-        .get<ForgejoBranch[]>(`${base}/branches`, { limit: 50 })
-        .catch(() => [] as ForgejoBranch[]),
+      fetchAllBranches(client, base).catch(() => [] as ForgejoBranch[]),
       client.get<ForgejoTag[]>(`${base}/tags`, { limit: 50 }).catch(() => [] as ForgejoTag[]),
       client
         .get<ForgejoCommitListItem[]>(`${base}/commits`, { sha: defaultBranch, limit: 1 })

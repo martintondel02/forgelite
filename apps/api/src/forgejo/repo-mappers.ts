@@ -129,10 +129,11 @@ export function normalizeCommitFileStatus(value: unknown): RepoCommitFileStatus 
 }
 
 /**
- * Compare output lists one entry per file *per commit*, so a file changed by
- * several commits appears repeatedly (for example Modified then Added). Keep
- * one row per path and prefer the status that best describes the net change
- * from base to head (Added beats Modified, Deleted beats Modified, and so on).
+ * Dedupe Forgejo file entries to one row per path (the compare route resolves
+ * duplicated per-commit compare entries against base/head existence before
+ * calling this helper; commit `files` are already unique). When duplicates do
+ * reach here, prefer the status that best describes a change (Added beats
+ * Modified, Deleted beats Modified, and so on).
  */
 const CHANGED_FILE_STATUS_PRIORITY: Record<RepoCommitFileStatus, number> = {
   added: 6,

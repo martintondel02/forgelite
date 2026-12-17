@@ -116,6 +116,7 @@ const comparePayload: RepoCompareResponse = {
   totalCommits: 0,
   commits: [],
   files: [],
+  filesTruncated: false,
   existingPull: null,
   canOpenPullRequest: false,
   blockedReason: 'No commits between these branches.',

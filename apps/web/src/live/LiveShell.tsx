@@ -255,6 +255,7 @@ export function LiveShell({
           />
         ) : isCommitsRoute && route.owner && route.repo ? (
           <LiveCommitsWorkspace
+            key={`${route.owner}/${route.repo}`}
             owner={route.owner}
             repo={route.repo}
             sha={route.view === 'repo-commit' ? route.commitSha : undefined}
@@ -263,6 +264,7 @@ export function LiveShell({
           />
         ) : isCompareRoute && route.owner && route.repo ? (
           <LiveCompareWorkspace
+            key={`${route.owner}/${route.repo}`}
             owner={route.owner}
             repo={route.repo}
             base={route.query.get('base') ?? undefined}

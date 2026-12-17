@@ -4,6 +4,7 @@ import type {
   DeleteRepositoryResponse,
   PullRequestDetail,
   RepoCommitDetailResponse,
+  RepoCommitFileStatus,
   RepoCommitListResponse,
   RepoCompareExistingPull,
   RepoCompareFile,
@@ -26,6 +27,7 @@ import {
   assertGitRef,
   assertOwnerName,
   encodePathSegment,
+  encodeRepoPath,
   readParam,
   readPositiveIntQuery,
   readQueryString,
@@ -33,7 +35,10 @@ import {
   repoApiPath,
 } from '../lib/validation.js'
 import { parseUnifiedDiff } from '../lib/diff.js'
+import { mapWithConcurrency } from '../lib/concurrency.js'
+import { fetchAllBranches, fetchAllUserOrgs } from '../lib/forgejo-pagination.js'
 import { asArray, nonEmptyString, toRepoSummary } from '../forgejo/mappers.js'
+import { normalizeCommitFileStatus } from '../forgejo/repo-mappers.js'
 import {
   toRepoBranchSummary,
   toRepoChangedFiles,
@@ -43,6 +48,7 @@ import {
 } from '../forgejo/repo-mappers.js'
 import type {
   ForgejoBranch,
+  ForgejoCommitFile,
   ForgejoCommitListItem,
   ForgejoCompare,
   ForgejoCreatePullRequestOption,
@@ -75,6 +81,7 @@ const DEFAULT_COMMIT_LIMIT = 30
 const MAX_COMMIT_LIMIT = 50
 const MAX_COMPARE_COMMITS = 100
 const MAX_COMPARE_FILES = 500
+const MAX_COMPARE_STATUS_LOOKUPS = 40
 const MAX_DIFF_TEXT_BYTES = 2 * 1024 * 1024
 const MAX_PULL_TITLE_LENGTH = 256
 const MAX_PULL_BODY_LENGTH = 20_000
@@ -254,7 +261,7 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
     const session = requireSession(request)
     reply.header('cache-control', 'no-store')
     const client = services.forgejo({ login: session.record.login })
-    const rawOrgs = await client.get<ForgejoOrganization[]>('/user/orgs')
+    const rawOrgs = await fetchAllUserOrgs(client)
 
     const personalLogin = session.record.login
     const items: RepoOwner[] = [
@@ -305,7 +312,7 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
     let ownerLogin = session.record.login
     let ownerType: 'user' | 'organization' = 'user'
     if (!isPersonal) {
-      const rawOrgs = await client.get<ForgejoOrganization[]>('/user/orgs')
+      const rawOrgs = await fetchAllUserOrgs(client)
       const match = asArray<ForgejoOrganization>(rawOrgs)
         .map(toRepoOwnerFromOrg)
         .find(
@@ -368,9 +375,7 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
 
     const [rawRepo, rawBranches] = await Promise.all([
       client.get<ForgejoRepository>(base),
-      client
-        .get<ForgejoBranch[]>(`${base}/branches`, { limit: 50 })
-        .catch(() => [] as ForgejoBranch[]),
+      fetchAllBranches(client, base).catch(() => [] as ForgejoBranch[]),
     ])
     if (typeof rawRepo !== 'object' || rawRepo === null) {
       throw upstreamRepositoryError()
@@ -423,7 +428,7 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
     if (body.defaultBranch !== undefined) {
       // Forgejo silently ignores an unknown default_branch and returns 200, so
       // validate it against the current branch list before sending the PATCH.
-      const rawBranches = await client.get<ForgejoBranch[]>(`${base}/branches`, { limit: 50 })
+      const rawBranches = await fetchAllBranches(client, base)
       const branches = asArray<ForgejoBranch>(rawBranches)
         .map(toRepoBranchSummary)
         .filter((branch): branch is NonNullable<typeof branch> => branch !== null)
@@ -452,9 +457,9 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
       updatedRaw = reread
     }
 
-    const rawBranchesAfter = await client
-      .get<ForgejoBranch[]>(`${base}/branches`, { limit: 50 })
-      .catch(() => [] as ForgejoBranch[])
+    const rawBranchesAfter = await fetchAllBranches(client, base).catch(
+      () => [] as ForgejoBranch[],
+    )
     const branches = asArray<ForgejoBranch>(rawBranchesAfter)
       .map(toRepoBranchSummary)
       .filter((branch): branch is NonNullable<typeof branch> => branch !== null)
@@ -474,7 +479,11 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
     reply.header('cache-control', 'no-store')
 
     const fullName = `${owner}/${repo}`
-    if (body.confirm !== fullName) {
+    // Repository paths are case-insensitive on Forgejo; the canonical
+    // `full_name` shown in settings may differ from the URL casing. Compare
+    // case-insensitively so a user typing what the settings page displays is
+    // never rejected because of URL casing.
+    if (body.confirm.toLowerCase() !== fullName.toLowerCase()) {
       throw new ApiError(
         400,
         'validation_failed',
@@ -615,7 +624,7 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
 
     const [rawRepo, rawBranches] = await Promise.all([
       client.get<ForgejoRepository>(basePath),
-      client.get<ForgejoBranch[]>(`${basePath}/branches`, { limit: 50 }),
+      fetchAllBranches(client, basePath),
     ])
     if (typeof rawRepo !== 'object' || rawRepo === null) {
       throw upstreamRepositoryError()
@@ -644,6 +653,7 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
         totalCommits: 0,
         commits: [],
         files: [],
+        filesTruncated: false,
         existingPull: null,
         canOpenPullRequest: false,
         blockedReason: 'Choose two different branches to compare.',
@@ -664,7 +674,7 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
           state: 'open',
           base: baseRef,
           head: headRef,
-          limit: 5,
+          limit: 50,
         })
         .catch(() => [] as ForgejoPullRequest[]),
     ])
@@ -681,9 +691,12 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
       .map((item) => toRepoCommitSummary(item, owner, repo))
       .filter((item): item is NonNullable<typeof item> => item !== null)
       .slice(0, MAX_COMPARE_COMMITS)
-    const files: RepoCompareFile[] = toRepoChangedFiles(rawCompare.files).slice(
-      0,
-      MAX_COMPARE_FILES,
+    const { files, filesTruncated } = await resolveCompareFiles(
+      client,
+      basePath,
+      baseRef,
+      headRef,
+      rawCompare.files,
     )
     const totalCommits =
       typeof rawCompare.total_commits === 'number' &&
@@ -718,6 +731,7 @@ export function registerRepoManagementRoutes(app: FastifyInstance, services: Ser
       totalCommits,
       commits,
       files,
+      filesTruncated,
       existingPull,
       canOpenPullRequest,
       blockedReason,
@@ -797,19 +811,115 @@ async function loadCommitDiff(
   sha: string,
 ): Promise<{ files: PullRequestDetail['files']; truncated: boolean }> {
   try {
-    const response = await client.getText(
+    const response = await client.getTextCapped(
       `${base}/git/commits/${encodeURIComponent(sha)}.diff`,
+      undefined,
+      MAX_DIFF_TEXT_BYTES,
     )
-    let text = response.text
-    let truncated = false
-    if (Buffer.byteLength(text, 'utf8') > MAX_DIFF_TEXT_BYTES) {
-      truncated = true
-      text = Buffer.from(text, 'utf8').subarray(0, MAX_DIFF_TEXT_BYTES).toString('utf8')
-    }
-    return { files: parseUnifiedDiff(text).files, truncated }
+    return { files: parseUnifiedDiff(response.text).files, truncated: response.truncated }
   } catch {
     // Diff rendering is a degraded path: commit metadata still renders.
     return { files: [], truncated: false }
+  }
+}
+
+
+/**
+ * Compare files are reported once per commit; a path changed by several
+ * commits appears repeatedly. For duplicated paths, resolve the net change
+ * against base/head existence (bounded lookups) instead of guessing from a
+ * priority order. Single-entry paths keep Forgejo's status. When the lookup
+ * fails or is capped, fall back to a documented priority heuristic.
+ */
+const COMPARE_STATUS_FALLBACK_PRIORITY: Record<RepoCommitFileStatus, number> = {
+  added: 6,
+  deleted: 5,
+  renamed: 4,
+  copied: 3,
+  modified: 2,
+  changed: 1,
+  unknown: 0,
+}
+
+function pickCompareStatusFallback(statuses: readonly RepoCommitFileStatus[]): RepoCommitFileStatus {
+  let best: RepoCommitFileStatus = statuses[0] ?? 'unknown'
+  for (const status of statuses) {
+    if (COMPARE_STATUS_FALLBACK_PRIORITY[status] > COMPARE_STATUS_FALLBACK_PRIORITY[best]) best = status
+  }
+  return best
+}
+
+async function resolveCompareFiles(
+  client: ForgejoClient,
+  basePath: string,
+  baseRef: string,
+  headRef: string,
+  rawFiles: unknown,
+): Promise<{ files: RepoCompareFile[]; filesTruncated: boolean }> {
+  const groups = new Map<string, RepoCommitFileStatus[]>()
+  for (const file of asArray<ForgejoCommitFile>(rawFiles)) {
+    const path = nonEmptyString(file?.filename)
+    if (path === null) continue
+    const status = normalizeCommitFileStatus(file?.status)
+    const existing = groups.get(path)
+    if (existing === undefined) groups.set(path, [status])
+    else existing.push(status)
+  }
+
+  const duplicatePaths = [...groups.entries()]
+    .filter(([, statuses]) => statuses.length > 1)
+    .map(([path]) => path)
+    .slice(0, MAX_COMPARE_STATUS_LOOKUPS)
+  const existence = new Map<string, { base: boolean; head: boolean }>()
+  await mapWithConcurrency(duplicatePaths, 4, async (path) => {
+    const encoded = encodeRepoPath(path)
+    const check = async (ref: string): Promise<boolean | null> => {
+      try {
+        await client.get<unknown>(`${basePath}/contents/${encoded}`, { ref })
+        return true
+      } catch (error) {
+        // 404 = absent at that ref; any other failure leaves the status
+        // unresolved and falls back to the priority heuristic.
+        return error instanceof ForgejoHttpError && error.status === 404 ? false : null
+      }
+    }
+    const [baseExists, headExists] = await Promise.all([check(baseRef), check(headRef)])
+    if (baseExists !== null && headExists !== null) {
+      existence.set(path, { base: baseExists, head: headExists })
+    }
+  })
+
+  const mapped: RepoCompareFile[] = []
+  for (const [path, statuses] of groups) {
+    let status = statuses[0] ?? 'unknown'
+    if (statuses.length > 1) {
+      const exists = existence.get(path)
+      if (exists !== undefined) {
+        if (!exists.base && !exists.head) continue // added then removed: net no file
+        if (!exists.base && exists.head) {
+          status = statuses.includes('renamed')
+            ? 'renamed'
+            : statuses.includes('copied')
+              ? 'copied'
+              : 'added'
+        } else if (exists.base && !exists.head) {
+          status = 'deleted'
+        } else {
+          status = statuses.includes('renamed')
+            ? 'renamed'
+            : statuses.includes('copied')
+              ? 'copied'
+              : 'modified'
+        }
+      } else {
+        status = pickCompareStatusFallback(statuses)
+      }
+    }
+    mapped.push({ path, status })
+  }
+  return {
+    files: mapped.slice(0, MAX_COMPARE_FILES),
+    filesTruncated: mapped.length > MAX_COMPARE_FILES,
   }
 }
 
@@ -820,9 +930,20 @@ function findExistingPull(
   baseRef: string,
   headRef: string,
 ): RepoCompareExistingPull | null {
+  const targetFullName = `${owner}/${repo}`.toLowerCase()
   for (const pull of asArray<ForgejoPullRequest>(rawPulls)) {
     if (nonEmptyString(pull.head?.ref) !== headRef) continue
     if (nonEmptyString(pull.base?.ref) !== baseRef) continue
+    // Forgejo's `head` filter matches branch names across repositories, so a
+    // fork PR (`other/feature` -> `main`) must not be mistaken for this
+    // repository's own `feature` -> `main` PR. Prefer the canonical head repo
+    // identity when the upstream payload includes it.
+    const headOwner = nonEmptyString(pull.head?.repo?.owner?.login)
+    const headRepoName = nonEmptyString(pull.head?.repo?.name)
+    const headFullName =
+      nonEmptyString(pull.head?.repo?.full_name) ??
+      (headOwner !== null && headRepoName !== null ? `${headOwner}/${headRepoName}` : null)
+    if (headFullName !== null && headFullName.toLowerCase() !== targetFullName) continue
     const number =
       typeof pull.number === 'number' && Number.isSafeInteger(pull.number) && pull.number > 0
         ? pull.number

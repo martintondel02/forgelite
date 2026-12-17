@@ -816,14 +816,12 @@ async function loadPullDiff(
   number: number,
 ): Promise<{ files: PullDiffFile[]; truncated: boolean }> {
   try {
-    const response = await client.getText(`${base}/pulls/${number}.diff`)
-    let text = response.text
-    let truncated = false
-    if (Buffer.byteLength(text, 'utf8') > MAX_DIFF_TEXT_BYTES) {
-      truncated = true
-      text = Buffer.from(text, 'utf8').subarray(0, MAX_DIFF_TEXT_BYTES).toString('utf8')
-    }
-    return { files: parseUnifiedDiff(text).files, truncated }
+    const response = await client.getTextCapped(
+      `${base}/pulls/${number}.diff`,
+      undefined,
+      MAX_DIFF_TEXT_BYTES,
+    )
+    return { files: parseUnifiedDiff(response.text).files, truncated: response.truncated }
   } catch {
     // Diff rendering is a degraded path: the detail still renders metadata.
     return { files: [], truncated: false }

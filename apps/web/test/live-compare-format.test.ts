@@ -221,6 +221,8 @@ test('summarizeCompare reports counts and a truncation notice for capped commits
   assert.equal(capped.filesLabel, '2 files changed');
   assert.equal(capped.truncatedCommits, true);
   assert.equal(capped.truncationNotice, 'Showing the first 100 of 120 commits.');
+  assert.equal(capped.filesTruncated, false);
+  assert.equal(capped.fileTruncationNotice, '');
 
   const normal = summarizeCompare({
     totalCommits: 1,
@@ -231,6 +233,20 @@ test('summarizeCompare reports counts and a truncation notice for capped commits
   assert.equal(normal.filesLabel, '1 file changed');
   assert.equal(normal.truncatedCommits, false);
   assert.equal(normal.truncationNotice, '');
+  assert.equal(normal.filesTruncated, false);
+  assert.equal(normal.fileTruncationNotice, '');
+  const cappedFiles = summarizeCompare({
+    totalCommits: 2,
+    commits: [{ message: 'a' }, { message: 'b' }] as never,
+    files: Array.from({ length: 500 }, (_, index) => ({
+      path: `f${index}.txt`,
+      status: 'modified' as const,
+    })),
+    filesTruncated: true,
+  });
+  assert.equal(cappedFiles.filesLabel, '500 files changed');
+  assert.equal(cappedFiles.filesTruncated, true);
+  assert.equal(cappedFiles.fileTruncationNotice, 'Only the first 500 affected files are shown.');
 });
 
 /* ------------------------------------------------------------------ */
