@@ -123,7 +123,7 @@ The prototype screenshots remain the visual contract for the production build:
 | **PR review** | **Actions** |
 | ![Pull request review](docs/screenshots/pull-request-files.png) | ![Workflow run](docs/screenshots/actions-run.png) |
 
-### Live product (v0.9.0)
+### Live product (v0.9.1)
 
 These are captured from the live OpenGit build against a real Forgejo 17.0.3 instance (not the demo):
 

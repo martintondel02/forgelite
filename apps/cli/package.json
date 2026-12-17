@@ -1,6 +1,6 @@
 {
   "name": "@opengit/cli",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Official command-line client for OpenGit: agent tasks, AGit pull requests, and git helpers",
   "type": "module",
   "bin": {

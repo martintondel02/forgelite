@@ -60,7 +60,10 @@ services:
     user: "0:0"
     entrypoint: ["/bin/sh", "/opt/forgejo/preflight-secrets.sh"]
     restart: "no"
-    read_only: true
+    # Not read_only: Docker Compose creates environment-backed secrets as
+    # files inside /run/secrets and recent Compose releases reject that for a
+    # read-only service ("file is the sole supported option"). This one-shot
+    # container has network_mode none and mounts only the seven secret files.
     logging: *default-logging
     network_mode: "none"
     secrets:
@@ -246,7 +249,7 @@ services:
       args:
         # Production image runs the live SPA (not the demo/mock prototype).
         VITE_LIVE_API: "true"
-    image: ${OPENGIT_IMAGE:-opengit/web:0.9.0}
+    image: ${OPENGIT_IMAGE:-opengit/web:0.9.1}
     restart: unless-stopped
     init: true
     logging: *default-logging
@@ -303,10 +306,16 @@ services:
       - oidc_client_secret
       - opengit_database_url
     networks:
-      # Only Caddy can reach the BFF, over the isolated proxy network.
-      proxy: {}
+      # Only Caddy can reach the BFF, over the isolated proxy network. Pin the
+      # BFF at .3 so Caddy's static edge address (.2, trusted via TRUST_PROXY)
+      # can never collide with Docker's first-free-address allocation.
+      proxy:
+        ipv4_address: 172.31.0.3
       api:
         ipv4_address: 172.30.0.10
+      # BFF needs the internal data network to reach PostgreSQL (`db:5432`)
+      # for its session/task/usage stores and /api/ready.
+      data: {}
     # Defence in depth for the highest-value service: unprivileged, no new
     # privileges, no Linux capabilities.
     security_opt:

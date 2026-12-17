@@ -1,7 +1,7 @@
 {
   "name": "@opengit/web",
   "private": true,
-  "version": "0.9.0",
+  "version": "0.9.1",
   "type": "module",
   "description": "OpenGit production web application \u2014 React + TypeScript SPA",
   "scripts": {

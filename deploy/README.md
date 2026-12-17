@@ -31,6 +31,8 @@ Start by reading the security model below, then follow the quick start.
   Caddy as the only process binding host ports 80/443).
 - Two DNS `A`/`AAAA` records pointing at this host:
   `APP_HOST` (e.g. `app.example.com`) and `GIT_HOST` (e.g. `git.example.com`).
+  For a LAN-only deployment with no public DNS, use nip.io hostnames and Caddy's
+  internal CA instead — see §2.3.
 - TCP 80 and 443 reachable from the internet (ACME HTTP-01 + HTTPS). If you use
   DNS-01 instead, add the Caddy DNS plugin; this stock stack assumes HTTP-01.
 - The public SSH port (`PUBLIC_SSH_PORT`, default 2222) reachable for Git over
@@ -43,6 +45,15 @@ Start by reading the security model below, then follow the quick start.
 > `python3 deploy/scripts/validate-deployment.py`, and CI's `production-image`
 > job builds the image and smoke-tests the container (health + static SPA).
 > Run `docker compose config -q` on the deployment host before the first start.
+>
+> **Verified on a real host (v0.9.1):** Ubuntu 24.04, Docker 29.10, Compose
+> v5.8.1, LAN hostnames via nip.io and Caddy's internal CA (see §2.3). That
+> bring-up exposed three Compose defects fixed in this release: the one-shot
+> preflight could not receive environment-backed secrets while `read_only`, the
+> BFF was missing the `data` network (so it could not resolve `db`), and the BFF
+> could be allocated Caddy's fixed proxy address. The stack now starts cleanly
+> from a fresh clone. The public-DNS + ACME path still needs a host with public
+> DNS and ports 80/443 (see §2.3 for the LAN alternative).
 
 ---
 
@@ -152,6 +163,49 @@ UI is OpenGit at `https://APP_HOST`.
 > If sign-in fails closed with an id_token error, verify that the registered
 > redirect URI is byte-for-byte identical to
 > `https://APP_HOST/auth/callback` and that the OAuth app is confidential.
+
+### 2.3 LAN / internal deployment without public DNS
+
+If the server is only reachable on a private network (for example a home lab)
+and you do not have public DNS or port forwarding, use nip.io hostnames plus
+Caddy's internal CA. The stack is otherwise identical.
+
+1. Choose hostnames based on the server's LAN IP:
+   - `APP_HOST=app.<LAN-IP>.nip.io`
+   - `GIT_HOST=git.<LAN-IP>.nip.io`
+
+   nip.io resolves these to `<LAN-IP>` from any client with internet DNS. If
+   clients cannot use nip.io, add both names to their `/etc/hosts` instead.
+2. In `deploy/Caddyfile`, uncomment the global `local_certs` line. Caddy now
+   issues certificates from its internal CA for both hostnames instead of
+   contacting Let's Encrypt. Never enable this on a public host.
+3. Set the matching hostnames in `deploy/.env`, and register the OAuth redirect
+   URI as `https://app.<LAN-IP>.nip.io/auth/callback` (the bootstrap order in
+   §2 still applies).
+4. Extract the CA certificate after Caddy starts:
+   ```bash
+   docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt \
+     > opengit-root-ca.crt
+   chmod 644 opengit-root-ca.crt
+   ```
+5. Trust that CA on every client that will use the browser or git over HTTPS:
+   - **Debian/Ubuntu:** `sudo cp opengit-root-ca.crt /usr/local/share/ca-certificates/opengit-root-ca.crt && sudo update-ca-certificates`
+   - **Fedora/RHEL:** copy to `/etc/pki/ca-trust/source/anchors/` and run `sudo update-ca-trust`
+   - **Chrome/Chromium on Linux:** `certutil -A -d sql:$HOME/.pki/nssdb -t "C,," -n "OpenGit Local CA" -i opengit-root-ca.crt` (create the NSS DB with `certutil -N --empty-password -d sql:$HOME/.pki/nssdb` if needed)
+   - **Firefox:** Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import
+   - **macOS/Windows:** import the certificate into the system trust store / "Trusted Root Certification Authorities".
+   - For git, either trust the system store or set `git config --global http.sslCAInfo /path/to/opengit-root-ca.crt`. Prefer that over disabling TLS verification.
+6. Until the CA is trusted, the browser shows a certificate warning; clicking through still works for a quick test, but OAuth/git are smoother once the CA is trusted.
+
+**DHCP:** nip.io hostnames embed the IP. Reserve the server's LAN address on
+your router (or configure a static address) so the names, OAuth redirect URI and
+bookmarks keep working after a reboot. If the IP changes, update
+`APP_HOST`/`GIT_HOST` in `deploy/.env`, the Caddyfile hostnames and the OAuth
+app's redirect URI; then recreate `web` and `caddy`.
+
+The deployed verification in `docs/verification.md` used this path on Ubuntu
+24.04 with Docker 29.10 / Compose v5.8.1; the public ACME path is unchanged and
+still requires public DNS and reachable ports 80/443.
 
 ---
 

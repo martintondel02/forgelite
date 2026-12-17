@@ -1,7 +1,7 @@
 # Implementation status
 
 **Last updated:** 2026-12-17
-**Phase:** production foundation (v0.9.0 — repository creation + general settings, commit history, compare/open PR)
+**Phase:** production foundation (v0.9.1 — repository creation + general settings, commit history, compare/open PR, verified real-host deployment)
 **Target:** Forgejo 17.0.x during development, v18 stable / v19 LTS for GA  
 **Full plan:** [Production specification](OPENGIT_PRODUCTION_SPEC.md)
 
@@ -21,6 +21,7 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 - Production image build with Podman and a container runtime smoke test.
 - Full OIDC `id_token` login against a real Forgejo 17.0.3 instance, followed by authenticated `/api/session`, dashboard and repository tree/file/raw reads.
 - The `/agents` flow end to end against real Forgejo 17.0.3 (v0.7.0): agent token creation, generated playbook, a simulated shell agent that cloned with the token, pushed via AGit, opened a PR, reported the task and appeared in Activity with a working PR link. The same pass exposed and fixed stale zero PR stats on AGit PRs.
+- A real-host LAN deployment (v0.9.1) on Ubuntu 24.04 / Docker 29.10.1 / Compose v5.8.1: fresh stack boot, PostgreSQL-backed `/api/ready`, OAuth first-boot, sign-in, dashboard, `/agents`, repo creation, HTTPS clone/push and internal-CA trust; the bring-up found and fixed three Compose defects (preflight `read_only` + environment secrets, BFF missing the `data` network, proxy-IP collision). See `docs/verification.md` item 17. Public ACME/DNS and external-network checks remain pending.
 - The `opengit` CLI + usage flow end to end (v0.8.0): the packed CLI was installed and run on a real Forgejo 17.0.3/BFF/OIDC stack — clone, status, task start/commit/pr create/task done, human mode, redacted usage rows for agent and human, Activity per-task commands, Usage filters and a real AGit PR with one changed file (13/13 checks).
 - Repository creation, General settings, commit history and compare/open PR end to end against real Forgejo 17.0.3 and real OIDC (v0.9.0): created a private repo with README at `/new`, seeded 31 commits + a `feature/demo` branch, paginated and branch-filtered history (30 → 32 rows), opened a commit detail with parsed diff hunks, compared `main...feature/demo` and opened PR #1 from the compare form, verified existing-PR detection and no-commit blocked states, edited description/website/visibility/default branch, archived/unarchived, and deleted a second repository with typed confirmation; the PR files tab showed the changed file diff; an organization-owned repo (`e2e-org/org-demo`) was created and opened its General settings with admin access; 11/11 checks, zero console/page errors.
 - A real PostgreSQL 17 BFF session store: table bootstrap, readiness 200, durable session records, and opt-in integration tests.
@@ -35,7 +36,7 @@ The repository is no longer a standalone frontend prototype. It now has a produc
 4. **PR inline review follow-up** — native resolve once Forgejo exposes an API; edit remains a BFF delete+recreate approximation.
 5. **Issue follow-up** — finer notification filtering and saved issue searches.
 6. **Settings and admin follow-up** — remaining account settings sections, webhook delivery history, runner fleet controls, admin audit views.
-7. **Hardening** — real-host Compose/Caddy/TLS boot (the OAuth first-boot order is documented in `deploy/README.md`), external security review, load tests, multi-replica session/rate-limit work and cache authorization.
+7. **Hardening** — public-DNS + ACME/Caddy TLS deployment, external security review, load tests, multi-replica session/rate-limit work and cache authorization. The LAN/internal-CA host boot is verified (v0.9.1) and documented in `deploy/README.md` §2.3.
 
 ## Known deliberate gaps
 

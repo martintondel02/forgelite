@@ -1736,7 +1736,7 @@ services:
       edge: {}
 
   web:
-    image: opengit/web:0.9.0
+    image: opengit/web:0.9.1
     # Match the rootless Forgejo UID/GID so the read-only repo mount is readable.
     # Adjust to the non-root user used by your BFF image.
     user: "1000:1000"
