@@ -41,7 +41,10 @@ table in the runbook (the usual cause is a redirect URI or `127.0.0.1` vs
 ### What works once signed in
 
 - Dashboard with real repository/PR/issue/run counts and activity.
+- Repository creation at `/new` (personal or organization owner, README bootstrap) and repository **General settings**: description, website, visibility, default branch, Issues/Pull-request toggles, archive/unarchive and typed-confirmation delete.
 - Repository code explorer, branches/tags, file viewer, README.
+- Commit history with branch/tag filtering and "Load older commits" pagination; commit detail with parsed diffs, stats and parent links.
+- Compare branches and open a pull request from the UI (also reachable from the PR list's "New pull request" button), with existing-PR detection and blocked states.
 - Pull requests: list, detail, conversation, commits, checks, diff, reviews, merge,
   close/reopen, inline threads and resolve, inline edit/delete.
 - Issues: list/detail/create, comments, close/reopen, labels/assignees/milestone.
@@ -67,7 +70,13 @@ backup/restore and the security model.
 - Forgejo 17 has no API for resolving review threads or editing review comments;
   OpenGit uses a PostgreSQL resolve overlay and delete+recreate for edits.
 - Actions are read-only unless you run and register the optional Forgejo Runner.
-- Commit history, webhook delivery history and some secondary settings sections are
-  still not exposed.
+- Webhook delivery history and some secondary settings sections (repository Access and
+  Integrations, account appearance/notifications, runner fleet) are still not exposed;
+  use the Forgejo UI for those.
+- Repository creation initializes a README only (no `.gitignore`/license templates);
+  repository rename/transfer/fork and access/team management stay in the Forgejo UI.
+- The compare page lists commits and changed paths/statuses; Forgejo's compare API has
+  no hunks, so line-by-line diffs are shown in commit detail and in the pull request
+  after you open it.
 - OpenGit is pre-1.0: the v0.6.0 rename is a breaking identifier change for existing
   deployments; see [REBRAND.md](REBRAND.md).

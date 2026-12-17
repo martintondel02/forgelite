@@ -87,6 +87,9 @@ VITE_LIVE_API=true npm run dev:web
 - [x] Live web path: sign-in, session shell, dashboard, PRs, Actions, issues, notifications and command-palette search
 - [x] PostgreSQL-backed sessions and deployment stack/runbooks
 - [x] Repository code explorer: refs, lazy tree, file viewer, README, clone/SSH
+- [x] Repository creation (personal or organization owner, README bootstrap) and General settings: description, website, visibility, default branch, Issues/Pull-request toggles, archive/unarchive and typed-confirmation delete
+- [x] Commit history: branch/tag filter, "Load older commits" pagination, commit detail with parsed diffs, stats and parent links
+- [x] Compare branches and open pull requests from the UI, with existing-PR detection, blocked states and a "New pull request" entry from the PR list
 - [x] Pull request list/detail/diff, review submission, merge, close/reopen and conversation comments
 - [x] Inline review comments, threads, replies, resolve and edit/delete
 - [x] Issues list/detail/create/comments/metadata, notification inbox and command-palette search (files + people)
@@ -119,6 +122,18 @@ The prototype screenshots remain the visual contract for the production build:
 | ![Dashboard](docs/screenshots/dashboard-dark.png) | ![Code viewer](docs/screenshots/code-blame.png) |
 | **PR review** | **Actions** |
 | ![Pull request review](docs/screenshots/pull-request-files.png) | ![Workflow run](docs/screenshots/actions-run.png) |
+
+### Live product (v0.9.0)
+
+These are captured from the live OpenGit build against a real Forgejo 17.0.3 instance (not the demo):
+
+| Create a repository | Repository General settings |
+| --- | --- |
+| ![Create repository](docs/screenshots/repo-create.png) | ![Repository settings](docs/screenshots/repo-settings.png) |
+| **Commit history** | **Compare branches and open a PR** |
+| ![Commit history](docs/screenshots/commits.png) | ![Compare branches](docs/screenshots/compare.png) |
+| **Commit detail with parsed diff** | **Pull request opened from compare** |
+| ![Commit detail](docs/screenshots/commit-detail.png) | ![Pull request](docs/screenshots/pull-created.png) |
 
 ## Security and licensing
 

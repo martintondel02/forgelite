@@ -116,6 +116,7 @@ export type HealthResponse = {
 }
 
 export * from './pulls.js'
+export * from './repos.js'
 export * from './actions.js'
 export * from './threads.js'
 export * from './issues.js'

@@ -67,8 +67,13 @@ openssl rand -base64 48   # FORGEJO_SECRET_KEY, SESSION_SECRET
 # FORGEJO_JWT_SECRET must be unpadded URL-safe base64 of exactly 32 bytes;
 # Forgejo rejects other formats and would generate a conflicting key:
 openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
-# OIDC_CLIENT_SECRET is NOT generated here: copy it from the Forgejo OAuth
-# application you create in step 2.2.
+# OIDC_CLIENT_ID / OIDC_CLIENT_SECRET are NOT generated here: they come from the
+# Forgejo OAuth application you create in step 2.2. For the very first boot use
+# temporary bootstrap values that do NOT start with "replace-with-" (for
+# example OIDC_CLIENT_ID=bootstrap-pending and
+# OIDC_CLIENT_SECRET=bootstrap-pending-secret). This lets preflight pass and
+# brings up Forgejo/Caddy so you can create the OAuth app; app sign-in at
+# APP_HOST will fail until step 2.2 replaces them with the real values.
 # Then build the BFF database URL with the SAME OPENGIT_DB_PASSWORD:
 #   OPENGIT_DATABASE_URL=postgres://opengit_app:<that-password>@db:5432/opengit
 
@@ -83,12 +88,20 @@ docker compose ps
 docker compose logs -f forgejo web caddy
 ```
 
-The one-shot `secrets-preflight` service validates all six secrets before
+The one-shot `secrets-preflight` service validates all seven secrets before
 `db`/`forgejo`/`web`/`caddy` start: missing, empty, `replace-with-*` or malformed
 JWT values abort the start with an actionable error
 (`docker compose logs secrets-preflight`). When Caddy logs
 `certificate obtained successfully` for both hosts, continue with the one-time
 bootstrap.
+
+> **OAuth bootstrap order.** `OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET` can only be
+> obtained after Forgejo is running, but the preflight refuses `.env.example`
+> placeholders. That is why step 2 starts with non-placeholder bootstrap values:
+> the stack comes up, you create the admin and OAuth application, then replace
+> the bootstrap values with the real client credentials and recreate `web`.
+> OpenGit sign-in at `APP_HOST` stays unavailable until that last step; the
+> Forgejo UI at `GIT_HOST` works as soon as Forgejo is healthy.
 
 ### 2.1 Create the Forgejo administrator
 
@@ -120,11 +133,14 @@ UI is OpenGit at `https://APP_HOST`.
    Compose). Use a confidential client and enable the `openid`, `profile` and
    `email` scopes.
 3. Copy the **Client ID** into `OIDC_CLIENT_ID` and the **Client Secret** into
-   `OIDC_CLIENT_SECRET` in `deploy/.env`.
+   `OIDC_CLIENT_SECRET` in `deploy/.env`, replacing the bootstrap values.
 4. Recreate the BFF with the new secret:
    ```bash
-   docker compose up -d web
+   docker compose up -d --force-recreate web
    ```
+   (Re-run `docker compose run --rm secrets-preflight` if you want to confirm
+   all seven secrets still validate; it checks patterns, not that the OAuth
+   credentials are accepted by Forgejo.)
 5. Sign in at `https://APP_HOST`. OpenGit redirects to the Forgejo OAuth
    authorize page and creates a server-side session on callback. The OAuth
    access token is discarded; all API calls use the private reverse-proxy

@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   BookMarked,
   ChevronDown,
   CircleDot,
@@ -25,6 +26,10 @@ export interface LiveRepoHeaderProps {
   overview: RepoOverviewResponse;
   onNavigateRoot: () => void;
   onNavigateRepo?: (surface: LiveRepoSurface) => void;
+  /** Active tab; defaults to Code. Pass null when no tab is active (for example Compare). */
+  active?: 'code' | LiveRepoSurface | null;
+  onOpenCompare?: () => void;
+  onOpenCommit?: (sha: string) => void;
 }
 
 const TABS: Array<{ id: 'code' | LiveRepoSurface; label: string; icon: typeof Code2; surface?: LiveRepoSurface }> = [
@@ -32,9 +37,17 @@ const TABS: Array<{ id: 'code' | LiveRepoSurface; label: string; icon: typeof Co
   { id: 'issues', label: 'Issues', icon: CircleDot, surface: 'issues' },
   { id: 'pulls', label: 'Pull requests', icon: GitPullRequest, surface: 'pulls' },
   { id: 'actions', label: 'Actions', icon: PlayCircle, surface: 'actions' },
+  { id: 'commits', label: 'Commits', icon: GitCommit, surface: 'commits' },
 ];
 
-export function LiveRepoHeader({ overview, onNavigateRoot, onNavigateRepo }: LiveRepoHeaderProps) {
+export function LiveRepoHeader({
+  overview,
+  onNavigateRoot,
+  onNavigateRepo,
+  active = 'code',
+  onOpenCompare,
+  onOpenCommit,
+}: LiveRepoHeaderProps) {
   const { repo } = overview;
   const visibility = repoVisibility(repo);
 
@@ -80,7 +93,17 @@ export function LiveRepoHeader({ overview, onNavigateRoot, onNavigateRepo }: Liv
                 <span className="mono">{overview.defaultBranch}</span>
               </span>
               {overview.latestCommit ? (
-                <span className="repo-meta-item lc-commit" title={overview.latestCommit.sha}>
+                <a
+                  className="repo-meta-item lc-commit"
+                  title={`Open commit ${overview.latestCommit.sha}`}
+                  href={overview.latestCommit.href ?? `/repos/${repo.owner.login}/${repo.name}/commit/${overview.latestCommit.sha}`}
+                  onClick={(event) => {
+                    if (!onOpenCommit) return;
+                    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    onOpenCommit(overview.latestCommit!.sha);
+                  }}
+                >
                   <GitCommit aria-hidden="true" />
                   <span className="mono">{overview.latestCommit.shortSha}</span>
                   <span className="lc-commit__message truncate">{overview.latestCommit.message}</span>
@@ -88,7 +111,7 @@ export function LiveRepoHeader({ overview, onNavigateRoot, onNavigateRepo }: Liv
                   {overview.latestCommit.committedAt && (
                     <RelativeTime value={overview.latestCommit.committedAt} />
                   )}
-                </span>
+                </a>
               ) : (
                 <span className="repo-meta-item">No commits yet</span>
               )}
@@ -99,6 +122,18 @@ export function LiveRepoHeader({ overview, onNavigateRoot, onNavigateRepo }: Liv
           </div>
 
           <div className="repo-actions lc-repo-actions">
+            <Button
+              size="sm"
+              className="repo-action-btn"
+              onClick={() => {
+                if (onOpenCompare) onOpenCompare();
+                else window.location.assign(`/repos/${repo.owner.login}/${repo.name}/compare`);
+              }}
+              title="Compare branches and open a pull request"
+            >
+              <ArrowLeftRight aria-hidden="true" />
+              Compare
+            </Button>
             <Dropdown
               align="end"
               width={390}
@@ -152,7 +187,7 @@ export function LiveRepoHeader({ overview, onNavigateRoot, onNavigateRepo }: Liv
           <nav className="repo-nav__links" aria-label="Repository">
             {TABS.map((tab) => {
               const Icon = tab.icon;
-              const active = tab.id === 'code';
+              const isActive = tab.id === (active ?? '');
               const href = tab.surface
                 ? repoSurfaceHref(repo.owner.login, repo.name, tab.surface)
                 : repoRootHref(repo.owner.login, repo.name);
@@ -160,8 +195,8 @@ export function LiveRepoHeader({ overview, onNavigateRoot, onNavigateRepo }: Liv
                 <a
                   key={tab.id}
                   href={href}
-                  className={cn('repo-nav__link', active && 'repo-nav__link--active')}
-                  aria-current={active ? 'page' : undefined}
+                  className={cn('repo-nav__link', isActive && 'repo-nav__link--active')}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={(event) => {
                     if (!onNavigateRepo) return;
                     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

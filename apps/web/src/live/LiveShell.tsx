@@ -14,6 +14,9 @@ import { LivePullWorkspace } from './LivePullWorkspace';
 import { LiveUserProfile } from './LiveUserProfile';
 import { LiveCodeWorkspace, codeHref, repoSurfaceHref } from './code';
 import { LiveIssuesWorkspace } from './issues';
+import { LiveNewRepository } from './repos';
+import { LiveCommitsWorkspace } from './commits';
+import { LiveCompareWorkspace } from './compare';
 import { LiveNotificationInbox, NotificationBell } from './command/LiveNotificationInbox';
 import {
   LiveCommandPalette,
@@ -113,6 +116,14 @@ export function LiveShell({
         ? `${route.owner}/${route.repo} · #${route.prNumber ?? ''}`
         : route.view === 'repo-code' && route.owner && route.repo
           ? `${route.owner}/${route.repo} · Code`
+          : route.view === 'new-repo'
+            ? 'New repository'
+          : route.view === 'repo-commits' && route.owner && route.repo
+            ? `${route.owner}/${route.repo} · Commits`
+          : route.view === 'repo-commit' && route.owner && route.repo
+            ? `${route.owner}/${route.repo} · Commit`
+          : route.view === 'repo-compare' && route.owner && route.repo
+            ? `${route.owner}/${route.repo} · Compare`
           : route.view === 'repo-issues' && route.owner && route.repo
             ? `${route.owner}/${route.repo} · Issues`
           : route.view === 'repo-issue' && route.owner && route.repo
@@ -143,6 +154,9 @@ export function LiveShell({
   const isCodeRoute = route.view === 'repo-code' && Boolean(route.owner && route.repo);
   const isUserRoute = route.view === 'user-profile' && Boolean(route.userLogin);
   const isAgentsRoute = route.view === 'agents';
+  const isNewRepoRoute = route.view === 'new-repo';
+  const isCommitsRoute = route.view === 'repo-commits' || route.view === 'repo-commit';
+  const isCompareRoute = route.view === 'repo-compare';
   const isSettingsRoute = route.view === 'user-settings';
   const isRepoSettingsRoute =
     route.view === 'repo-settings' && Boolean(route.owner && route.repo);
@@ -152,6 +166,8 @@ export function LiveShell({
       isIssueRoute ||
       isActionsRoute ||
       isCodeRoute ||
+      isCommitsRoute ||
+      isCompareRoute ||
       isRepoSettingsRoute) &&
     route.owner &&
     route.repo
@@ -163,11 +179,13 @@ export function LiveShell({
       ? `@${route.userLogin}`
       : isAgentsRoute
         ? 'Agents'
-        : isSettingsRoute
-          ? 'Account settings'
-          : isAdminRoute
-            ? 'Instance admin'
-            : undefined);
+        : isNewRepoRoute
+          ? 'New repository'
+          : isSettingsRoute
+            ? 'Account settings'
+            : isAdminRoute
+              ? 'Instance admin'
+              : undefined);
   const paletteRepo =
     route.owner && route.repo ? { owner: route.owner, name: route.repo } : undefined;
   const paletteRef = route.view === 'repo-code' ? route.refName : undefined;
@@ -205,6 +223,14 @@ export function LiveShell({
           <LiveAgentsWorkspace user={user} instance={instance} />
         ) : isDashboard ? (
           <LiveDashboard user={user} instance={instance} />
+        ) : isNewRepoRoute ? (
+          <LiveNewRepository
+            user={user}
+            onCreated={(repo) =>
+              navigate(`/repos/${encodeURIComponent(repo.owner.login)}/${encodeURIComponent(repo.name)}`)
+            }
+            onCancel={() => navigate('/')}
+          />
         ) : isCodeRoute && route.owner && route.repo ? (
           <LiveCodeWorkspace
             owner={route.owner}
@@ -218,6 +244,30 @@ export function LiveShell({
             onNavigateRepo={(surface) =>
               navigate(repoSurfaceHref(route.owner as string, route.repo as string, surface))
             }
+            onOpenCompare={() =>
+              navigate(`/repos/${route.owner as string}/${route.repo as string}/compare`)
+            }
+            onOpenCommit={(sha) =>
+              navigate(
+                `/repos/${route.owner as string}/${route.repo as string}/commit/${encodeURIComponent(sha)}`,
+              )
+            }
+          />
+        ) : isCommitsRoute && route.owner && route.repo ? (
+          <LiveCommitsWorkspace
+            owner={route.owner}
+            repo={route.repo}
+            sha={route.view === 'repo-commit' ? route.commitSha : undefined}
+            onNavigate={navigate}
+            onBackToRepo={() => navigate(`/repos/${route.owner as string}/${route.repo as string}`)}
+          />
+        ) : isCompareRoute && route.owner && route.repo ? (
+          <LiveCompareWorkspace
+            owner={route.owner}
+            repo={route.repo}
+            base={route.query.get('base') ?? undefined}
+            head={route.query.get('head') ?? undefined}
+            onNavigate={navigate}
           />
         ) : isPullRoute ? (
           <LivePullWorkspace

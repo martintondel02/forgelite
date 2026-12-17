@@ -10,7 +10,7 @@ import type { CodeBranchInfo, CodeTagInfo } from './live-code-api.ts';
  */
 
 export type LiveCodeMode = 'tree' | 'blob';
-export type LiveRepoSurface = 'pulls' | 'issues' | 'actions';
+export type LiveRepoSurface = 'pulls' | 'issues' | 'actions' | 'commits';
 
 export interface CodeBreadcrumb {
   label: string;

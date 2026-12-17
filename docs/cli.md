@@ -226,7 +226,7 @@ rows show a Human badge instead of the agent name.
 - `opengit pr create` and `opengit task update` can be run by a human too; the
   same permissions as the token owner apply.
 
-## Limitations (v0.8.0)
+## Limitations (v0.9.0)
 
 - No issue/review/merge commands yet; those need dedicated Bearer-authenticated
   BFF operations. Use the Forgejo UI or the web UI for those.

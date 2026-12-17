@@ -5,7 +5,7 @@
 # the built SPA from WEB_DIST.
 #
 # Build from the repository root (deploy/compose.yaml does this for you):
-#     docker build -t opengit/web:0.8.0 .
+#     docker build -t opengit/web:0.9.0 .
 #
 # The Node base image is pinned to the Node 24 LTS major line. Before shipping
 # to production, pin the exact patch and digest, e.g.

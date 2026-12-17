@@ -187,7 +187,7 @@ test('help and version work without any environment and are skipped before valid
   const version = await runCliInProcess(['--version'], { env: {} })
   assert.equal(version.code, 0)
   assert.equal(version.stdout.trim(), getVersion())
-  assert.match(version.stdout, /^0\.8\.0\n$/)
+  assert.equal(version.stdout, `${getVersion()}\n`)
 
   // Help wins even when other options would be invalid.
   const helpWithJunk = await runCliInProcess(['status', '--bogus', '--help'], { env: {} })

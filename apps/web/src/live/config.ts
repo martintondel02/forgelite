@@ -28,13 +28,15 @@ export function isLiveServedPath(pathname: string): boolean {
   const path = pathname.replace(/\/+$/, '');
   /* The Agents workspace is a single exact route. */
   if (path === '/agents') return true;
+  /* New-repository creation is a single exact route. */
+  if (path === '/new') return true;
   /* People profiles are live too (`/users/:login`). */
   if (/^\/users\/[^/]+$/.test(path)) return true;
   /* Account settings: only the two sections backed by the BFF. */
   if (/^\/settings\/(?:profile|tokens)$/.test(path)) return true;
   /* Instance administration: only the read-only overview in this slice. */
   if (/^\/admin\/overview$/.test(path)) return true;
-  return /^\/repos\/[^/]+\/[^/]+(?:\/(?:pulls|pull\/\d+(?:\/(?:conversation|commits|checks|files))?|issues(?:\/\d+)?|actions|actions\/runs\/[^/]+|settings\/webhooks|tree\/[^/]+(?:\/.*)?|blob\/[^/]+(?:\/.*)?))?$/.test(
+  return /^\/repos\/[^/]+\/[^/]+(?:\/(?:pulls|pull\/\d+(?:\/(?:conversation|commits|checks|files))?|issues(?:\/\d+)?|actions|actions\/runs\/[^/]+|commits|commit\/[^/]+|compare|settings(?:\/(?:general|webhooks))?|tree\/[^/]+(?:\/.*)?|blob\/[^/]+(?:\/.*)?))?$/.test(
     path,
   );
 }

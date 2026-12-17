@@ -512,6 +512,7 @@ export interface Route {
   view:
     | 'home'
     | 'agents'
+    | 'new-repo'
     | 'repo-code'
     | 'repo-pulls'
     | 'repo-pull'
@@ -520,6 +521,8 @@ export interface Route {
     | 'repo-actions'
     | 'repo-run'
     | 'repo-commit'
+    | 'repo-commits'
+    | 'repo-compare'
     | 'repo-settings'
     | 'user-settings'
     | 'admin'

@@ -4,7 +4,7 @@ The official command-line client for OpenGit. It reports agent tasks to the
 OpenGit BFF, opens pull requests through Forgejo AGit push options, and wraps a
 few git commands with optional agent attribution.
 
-- Version: `0.8.0`
+- Version: `0.9.0`
 - Binary: `opengit`
 - Runtime: Node.js 24 or newer (no runtime dependencies)
 - Package: self-contained; it does not import `@opengit/shared` or any other
@@ -24,14 +24,14 @@ For a fork, replace the repository path. Pin a version with the versioned
 asset:
 
 ```sh
-npm install -g https://github.com/martintondel02/opengit/releases/download/v0.8.0/opengit-cli-0.8.0.tgz
+npm install -g https://github.com/martintondel02/opengit/releases/download/v0.9.0/opengit-cli-0.9.0.tgz
 ```
 
 From a local tarball or a checkout:
 
 ```sh
 npm pack -w @opengit/cli --pack-destination /tmp
-npm install -g /tmp/opengit-cli-0.8.0.tgz
+npm install -g /tmp/opengit-cli-0.9.0.tgz
 ```
 
 `npm pack` runs the `prepack` build, so the tarball contains compiled

@@ -1,0 +1,459 @@
+/* Live repository creation + general settings — supplements the shared ops-* CSS. */
+
+.live-new-repo {
+  padding-bottom: 40px;
+}
+
+.live-new-repo__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 272px;
+  gap: 20px;
+  align-items: start;
+}
+.live-new-repo__main {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+.live-new-repo__aside {
+  position: sticky;
+  top: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* ------------------------------ Owner + name ---------------------- */
+
+.live-new-repo__owner-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.live-new-repo__owner-row .avatar {
+  flex: none;
+}
+.live-new-repo__owner-select {
+  flex: 1;
+  min-width: 0;
+}
+.live-new-repo__owner-hint {
+  display: block;
+  line-height: 1.5;
+}
+.live-new-repo__owner-hint > svg {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+.live-new-repo__owner-hint .ops-link-button {
+  margin-left: 6px;
+  font-size: 11.5px;
+  vertical-align: -1px;
+}
+.live-new-repo__owner-hint .ops-link-button svg {
+  width: 11px;
+  height: 11px;
+}
+
+.live-new-repo__required {
+  color: var(--danger);
+}
+.live-new-repo__optional {
+  margin-left: 4px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-quaternary);
+}
+
+.live-new-repo__name-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  transition:
+    border-color 130ms ease,
+    box-shadow 130ms ease,
+    background-color 130ms ease;
+}
+.live-new-repo__name-row:hover {
+  border-color: var(--border-strong);
+}
+.live-new-repo__name-row:focus-within {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.live-new-repo__name-row.is-invalid {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+.live-new-repo__name-prefix {
+  display: flex;
+  align-items: center;
+  flex: none;
+  max-width: 48%;
+  padding: 0 9px;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  background: var(--surface-active);
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-new-repo__name-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.live-new-repo__name-input:hover,
+.live-new-repo__name-input:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.live-new-repo__name-input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.live-new-repo__visibility {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.live-new-repo__visibility > legend {
+  padding: 0;
+}
+
+.live-new-repo__suggestion {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.live-new-repo__suggestion .ops-link-button {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.live-new-repo__template-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-quaternary);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.live-new-repo__template-note svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  margin-top: 1px;
+}
+.live-new-repo__template-note > span {
+  min-width: 0;
+}
+
+.live-new-repo__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 2px 2px 0;
+}
+.live-new-repo__actions-hint {
+  margin-right: auto;
+  max-width: 460px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* ------------------------------ Preview --------------------------- */
+
+.live-new-repo__preview {
+  margin-bottom: 0;
+}
+.live-new-repo__preview-repo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.live-new-repo__preview-repo .avatar {
+  flex: none;
+}
+.live-new-repo__preview-name {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.live-new-repo__preview-owner {
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+.live-new-repo__preview-desc {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.live-new-repo__preview-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+}
+
+/* ------------------------------ Visibility ------------------------ */
+
+.live-visibility-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.live-visibility-option {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition:
+    border-color 130ms ease,
+    background-color 130ms ease,
+    box-shadow 130ms ease;
+}
+.live-visibility-option:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+.live-visibility-option:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.live-visibility-option.is-selected {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+.live-visibility-option.is-selected:hover {
+  background: var(--accent-soft-hover);
+}
+.live-visibility-option.is-disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.live-visibility-option.is-disabled:hover {
+  border-color: var(--border);
+  background: var(--bg-subtle);
+}
+.live-visibility-option.is-selected.is-disabled:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.live-visibility-option__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-tertiary);
+}
+.live-visibility-option__icon svg {
+  width: 14px;
+  height: 14px;
+}
+.live-visibility-option.is-selected .live-visibility-option__icon {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.live-visibility-option__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.live-visibility-option__title {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.live-visibility-option__desc {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.live-visibility-option__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent-contrast);
+}
+.live-visibility-option__check svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.6;
+}
+.live-visibility-option.is-selected .live-visibility-option__check {
+  border-color: transparent;
+  background: var(--accent);
+}
+
+/* ------------------------------ General settings ------------------ */
+
+.live-repo-settings__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 560;
+}
+.live-repo-settings__eyebrow svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.live-repo-settings__eyebrow .mono {
+  font-size: 10.5px;
+}
+.live-repo-settings__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.live-repo-settings__default {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+.live-repo-settings__default svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+.live-repo-settings__default code {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.live-repo-settings__skeleton-card {
+  margin-bottom: 0;
+}
+.live-repo-settings__toggle-error {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 10px;
+}
+
+.live-repo-settings__save-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.live-repo-settings__save-error > .live-banner {
+  flex: 1;
+  min-width: 220px;
+  margin: 0;
+}
+
+.live-repo-settings__danger {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.live-repo-settings__danger .ops-danger-row + .ops-danger-row {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ------------------------------ Responsive ------------------------ */
+
+@media (max-width: 980px) {
+  .live-new-repo__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-new-repo__aside {
+    position: static;
+    order: 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .live-visibility-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-new-repo__actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .live-new-repo__actions-hint {
+    max-width: none;
+    margin-right: 0;
+  }
+  .live-new-repo__actions .btn {
+    width: 100%;
+  }
+  .live-new-repo__name-prefix {
+    max-width: 42%;
+    font-size: 11px;
+  }
+  .live-repo-settings__save-error {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .live-repo-settings__save-error > .live-banner {
+    min-width: 0;
+  }
+}

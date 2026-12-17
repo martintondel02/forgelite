@@ -62,6 +62,8 @@ export interface LiveCodeWorkspaceProps {
   onNavigate: (path: string, mode: LiveCodeMode, ref: string) => void;
   /** Optional callbacks for the repository tabs (fall back to real anchors). */
   onNavigateRepo?: (surface: LiveRepoSurface) => void;
+  onOpenCompare?: () => void;
+  onOpenCommit?: (sha: string) => void;
 }
 
 export function LiveCodeWorkspace({
@@ -72,6 +74,8 @@ export function LiveCodeWorkspace({
   mode,
   onNavigate,
   onNavigateRepo,
+  onOpenCompare,
+  onOpenCommit,
 }: LiveCodeWorkspaceProps) {
   const decodedPath = normalizeRepoPath(path);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -220,6 +224,8 @@ export function LiveCodeWorkspace({
         overview={overview as RepoOverviewResponse}
         onNavigateRoot={() => navigate('', 'tree')}
         onNavigateRepo={onNavigateRepo}
+        onOpenCompare={onOpenCompare}
+        onOpenCommit={onOpenCommit}
       />
 
       <div className="page-wrap code-toolbar lc-toolbar">

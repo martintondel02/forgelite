@@ -11,11 +11,11 @@ This page records what was actually exercised while building the foundation. It 
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` (web, API, CLI, shared) | exit 0 |
-| `npm test` | 757 tests passed (357 API + 67 CLI + 333 web; 3 opt-in live-Postgres tests skipped) |
+| `npm test` | 907 tests passed (421 API + 67 CLI + 419 web; 3 opt-in live-Postgres tests skipped) |
 | `npm run build` | web + API + CLI build successfully; demo SPA is the default local build |
 | `VITE_LIVE_API=true npm run build -w @opengit/web` | live SPA builds; separate `LiveRoot-*.js` chunk |
 | `python3 deploy/scripts/validate-deployment.py` | 197 checks passed |
-| GitHub Actions CI (`main`) | success: typecheck, 357 API + 67 CLI + 333 web tests, demo + live builds, production-image build/smoke, deployment validator |
+| GitHub Actions CI (`main`) | success: typecheck, 421 API + 67 CLI + 419 web tests, demo + live builds, production-image build/smoke, deployment validator |
 | Podman production image build | success; live SPA hashed bundle + separate `LiveRoot-*.js` chunk; scoped prod dependencies |
 | Container runtime smoke | user `node` (UID 1000), `/api/health` 200 with upstream unavailable, SPA 200, JSON 404 for unknown API paths |
 
@@ -44,6 +44,8 @@ Verified end to end:
 
 15. **CLI + CLI usage tracking (v0.8.0)** passed a real Forgejo 17.0.3 / live BFF / real OIDC browser pass: the page exposed the CLI install step and a CLI-first playbook with the raw fallback; the CLI was installed from the packed release tarball; `opengit clone`, `status`, `task start`, `commit` (agent trailer), `pr create` (AGit PR #9–#12 across passes; the final clean-store pass after audit fixes opened #12 and produced 8 usage rows), `task done`, human-mode `status` and `task list` all worked; the usage API contained agent and human rows with redacted free-text arguments, exit codes, durations and task links and never the token; the Activity card showed the task, PR and its CLI commands; the Usage tab listed/filtered All/Agents/Humans; the PR link opened a real pull request with one changed file; zero page/console errors (13/13 checks). The pass found and fixed two UX issues: a git-identity fallback for fresh agent machines (`opengit clone`/`commit` now use `OPENGIT_USER`/`OPENGIT_EMAIL` when git has no identity) and never using the base branch as the default AGit topic. A mock-BFF browser smoke additionally passed 15/15 and 10/10 checks (polling, 430px, error/empty states, token handling). An independent security review of the slice found no high/medium issues; low findings were addressed: method-aware CSRF exemption for agent routes, token scrubbing in usage payloads, URL user-info redaction (including token-as-username), active-task-only state updates/deletes, base-branch topic guards (explicit/saved too), clone/commit identity validation, refusal of CLI HTTP redirects, and non-persisted checkout credentials in the release workflow. Usage is documented as self-reported and forgeable within the account.
 
+16. **Repository creation, General settings, commit history, compare/open PR (v0.9.0)** passed a real Forgejo 17.0.3 + live BFF + real OIDC browser pass (11/11 checks, zero console/page errors): the dashboard and header linked to `/new`; a private repository with a README was created through the form and opened on its code page; 31 empty commits plus a `feature/demo` branch with two commits were seeded with git; commit history showed 30 rows on the first page, loaded the remaining two ("30 → 32"), filtered to `feature/demo`, and opened a commit detail with author, parent, stats and parsed diff hunks; the compare page compared `main...feature/demo`, listed commits and the affected file, and opened PR #1 through the form, which then appeared with its file diff on the PR files tab; reopening compare detected the existing PR and offered its link, while comparing the reverse direction showed the blocked "no commits" state; General settings persisted description, website, visibility and a default-branch change, archived/unarchived the repository, and deleted a second repository after typing its exact `owner/name` confirmation (the repository's overview then returned 404). The pass caught a Forgejo compare quirk — its `files` array repeats one entry per commit for a path changed in several commits (for example Modified then Added) — and the BFF now dedupes compare files to one net status per path; a regression unit test covers it. An organization-owned repository (`e2e-org/org-demo`) was also created through the same owner picker and opened its General settings with admin access. The deploy docs also gained the OAuth first-boot bootstrap order.
+
 ### Security hardening after independent audit
 
 - Repository webhook creation requires HTTPS by default, resolves hostnames at write time and rejects private/loopback/link-local answers; private targets require an explicit operator opt-in. Forgejo's delivery egress remains the final SSRF control. PATs require an explicit least-privilege scope (no implicit all-scope token). Admin routes re-verify the live Forgejo admin flag rather than trusting the OIDC login claim.
@@ -61,11 +63,12 @@ The disposable instance, browser-equivalent test script, secrets and test data w
 ## Not yet verified
 
 - Runner-backed Actions end-to-end: a real Forgejo Runner registering and executing a workflow, plus rerun/cancel/dispatch mutations.
-- CLI issue/review/merge commands (not in v0.8.0), npm publishing of `@opengit/cli`, a standalone no-Node binary, and live in-progress command state.
+- CLI issue/review/merge commands (not in v0.9.0), npm publishing of `@opengit/cli`, a standalone no-Node binary, and live in-progress command state.
 - Each vendor agent CLI (DeepSeek Harness, OpenCode, Claude Code, Codex) consuming the generated playbook; the workflow was verified with a real Forgejo + the installed `opengit` CLI and a simulated agent invoking the prompt commands.
 - Browser QA of `/agents` against a real Forgejo instance with `opengit_agent_task`/`opengit_cli_command` on a real PostgreSQL instance; the E2E used the in-memory stores, and the Postgres stores are covered by fake-pool SQL tests and the existing live-Postgres test pattern.
 - A full production Compose boot (Caddy ACME/TLS, DNS, firewall, SSH) on a real host; the configuration is statically validated and the production image is CI-smoke-tested.
 - Public-edge `X-WEBAUTH-*` spoofing from a genuinely external network; the trust boundary and Caddy header stripping are implemented and unit/static checked.
 - Native Forgejo thread resolve/edit APIs (the BFF overlay and delete+recreate remain until upstream APIs exist).
-- Commit history, webhook delivery history and cross-repo file search.
+- Webhook delivery history, cross-repo file search, repository rename/transfer/fork, Access/Integrations settings and `.gitignore`/license templates at creation (those remain in the Forgejo UI).
+- A real-host OAuth-first-boot Compose run following the documented temporary bootstrap values (the procedure is documented in `deploy/README.md`; Docker is not available in the authoring environment).
 - Independent external penetration test and production load test.

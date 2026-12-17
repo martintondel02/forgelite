@@ -56,6 +56,15 @@ origin.
 | `POST /auth/logout` | Destroy the server-side session, then reload. |
 | `GET /api/dashboard` | Live `DashboardResponse` (stats + activity). |
 | `GET /api/repos` | Live repository index (`RepoListResponse` → `RepoSummary[]`). |
+| `GET /api/repos/owners` | Personal login + organizations the user belongs to, for the create-repository owner picker. |
+| `POST /api/repos` | Create a repository (`CreateRepositoryRequest` → `201 RepoSummary`); personal or organization owner, optional README bootstrap. |
+| `GET /api/repos/:owner/:repo/settings` | General settings + branch list + `canAdmin` (`RepoGeneralSettingsResponse`). |
+| `PATCH /api/repos/:owner/:repo/settings` | Update description, website, visibility, default branch, Issues/Pull-request toggles or archive state (`UpdateRepoGeneralSettingsRequest`). |
+| `DELETE /api/repos/:owner/:repo` | Delete a repository; body `{ confirm: "owner/name" }`. CSRF-protected, admin-only upstream. |
+| `GET /api/repos/:owner/:repo/commits?ref=&page=&limit=` | Commit history (`RepoCommitListResponse`); `limit` 1..50, default 30; `ref` defaults to the default branch. |
+| `GET /api/repos/:owner/:repo/commits/:sha` | Commit detail (`RepoCommitDetailResponse`): metadata, stats, parsed diff (`files`) and `changedFiles`. |
+| `GET /api/repos/:owner/:repo/compare?base=&head=` | Branch comparison (`RepoCompareResponse`): commits, affected paths/statuses, existing PR and blocked reason. |
+| `POST /api/repos/:owner/:repo/pulls` | Open a pull request from compare (`CreatePullRequestRequest` → `201 PullRequestDetail`). |
 | `GET /api/repos/:owner/:repo/pulls?state=all` | PR list (`PullRequestListResponse`); fetched once per visit so all state-tab counts are real. |
 | `GET /api/repos/:owner/:repo/pulls/:number` | PR detail (`PullRequestDetail`). |
 | `POST …/pulls/:number/reviews` | Submit review (`CreatePullReviewRequestWithComments`); inline draft comments travel in `comments`. |
@@ -163,13 +172,19 @@ page load). The sign-out flow also walks `POST /auth/logout` →
   empty states; it polls every 10 s while the tab is open and the document is
   visible. Loading skeletons, retryable errors, refresh and empty states; no
   fake tasks, usage or fixture fallbacks.
+- **Repository creation** — `/new` (linked from the dashboard header, the header plus icon and the empty-dashboard CTA): owner picker (personal + organizations from `/api/repos/owners`), validated name, description, public/private radio cards, README initialization toggle and default-branch input; inline field errors from the API, loading and submit guards; on success the new repository opens at `/repos/:owner/:repo`. Only a README is created (no `.gitignore`/license templates); the page says so.
+- **Repository General settings** — `/repos/:owner/:repo/settings` (and `/settings/general`), inside the existing repository settings shell beside Webhooks: description, website (http/https, blank clears), visibility with an explicit exposure warning when making a repository public, default branch (existing branches only), Issues and Pull requests toggles; save sends only changed fields, shows saved/unsaved state, maps API field errors, and reloads from the server response. Non-admins (`canAdmin:false`) get a read-only form and disabled actions. The Danger zone archives/unarchives (confirmation modal) and deletes the repository only after typing the exact `owner/name`; delete navigates back to the dashboard. Access and Integrations remain honest unavailable sections.
+- **Commit history** — `/repos/:owner/:repo/commits`: repo header with Commits active, branch/tag ref selector, commit rows with avatar, subject/body preview, author/login, relative time, SHA + copy, verification badge and per-commit stats; first page 30 with “Load older commits” (server `hasMore`/total); refresh, loading skeleton, error/retry and empty states. `/repos/:owner/:repo/commit/:sha`: heading with full subject, SHA + copy, author/email, time, stats and parent links; full commit body; “Files changed” cards from the BFF-parsed unified diff with status badge, hunk headers, old/new line numbers and +/- lines, binary notice, truncation notice and a fallback list of `changedFiles` when hunks are unavailable.
+- **Compare + open PR** — `/repos/:owner/:repo/compare` (header Compare button and the PR list’s “New pull request”): base/head branch selectors with swap, URL-synced query (`?base=…&head=…`), commits (linking to commit detail) and affected paths/statuses; an existing open PR for the pair is detected and linked instead of showing the form; blocked states (same branch, no commits, archived repo, PRs disabled) are shown with the server’s reason; when openable, a title/body form validates and POSTs to `/pulls`, then navigates to the new PR. Forgejo’s compare API has no hunks, so line-by-line review happens in the PR files tab (or commit detail); the page states this rather than inventing a diff.
 - **Live indicator** — "Live" chips in the header, dashboard eyebrow and
   footer. There are no fixture fallbacks in live mode: if the API is down the
   surface says so instead of showing demo numbers.
-- **Live routes** — dashboard, pulls, Actions, issues, notifications, code explorer,
-  settings, repository webhooks, admin, user profiles, command-palette search
-  and the Agents workspace are wired against the BFF. Remaining sections (e.g.
-  other settings groups) show honest unavailable states rather than demo data.
+- **Live routes** — dashboard, repository creation (`/new`), pulls, Actions,
+  issues, notifications, code explorer, commit history/detail, compare/open PR,
+  repository General settings + webhooks, account settings, admin, user
+  profiles, command-palette search and the Agents workspace are wired against
+  the BFF. Remaining sections (e.g. repository Access/Integrations, unrelated
+  account settings groups) show honest unavailable states rather than demo data.
 
 ## Live pull requests (phase 1)
 
@@ -232,6 +247,15 @@ src/live/
                    typed `GET/DELETE /api/agents/tasks` and
                    `GET /api/agents/commands` client (`agents-api.ts`),
                    workspace component and scoped `.lag-*` styles
+  repos/           `/new` creation page, `GeneralSettingsSection` for repository
+                   General settings, typed repo-management API client and
+                   validation/draft/patch helpers (`live-repos.css`)
+  commits/         live `/commits` history + `/commit/:sha` detail: typed commits
+                   client, format helpers, read-only `CommitDiff` and UI pieces
+                   (`live-commits.css`)
+  compare/         live `/compare` workspace: branch selection, URL sync,
+                   existing-PR/blocked states, PR creation form and typed
+                   compare/create-PR client (`live-compare.css`)
   command/         live command palette, global search + repo file search,
                   notifications inbox, keyboard/format helpers
   names.ts         initials/hue helpers
@@ -281,19 +305,30 @@ limits), CLI usage normalisation (ids/actors/commands/args/repos/tasks/exit
 codes/durations, sorting/dedupe/cap), actor/exit/duration presentation
 helpers, `GET /api/agents/tasks` and `DELETE /api/agents/tasks/:id`
 URL/method/CSRF/normalisation/error paths, `GET /api/agents/commands`
-URL/query/normalisation/error paths, and the DTO→prototype adapters (timeline
-order, comment counts, merge blockers,
-diff/commit/check and inline-thread mapping, user-directory registration).
+URL/query/normalisation/error paths, repo-management API clients (owners,
+create, settings get/patch, delete, CSRF headers, errors, abort, 204 fallbacks),
+repo name/default-branch/description/website validation and settings
+draft/patch/dirty/error mapping, commit-history and commit-detail API clients
+and formatting/pagination helpers, compare/default-selection/URL/validation and
+create-PR API clients, and the DTO→prototype adapters (timeline order, comment
+counts, merge blockers, diff/commit/check and inline-thread mapping,
+user-directory registration).
 
 ## Remaining parity work
 
-Live: session, dashboard, command palette (global + repo files + people),
-user profiles, PR list/detail, review, merge, close/reopen, conversation
-comments, inline review threads (draft+review submission, replies, resolve,
-edit/delete), issues and the Actions run list/run detail/job logs (read-only:
-no dispatch, re-run or cancel yet). Still demo-only: repository code explorer,
-settings and instance admin. Next steps: wire the code explorer route so file
-results open the real viewer, PR creation, reviewer/metadata editing, Actions
-mutations, Forgejo web-URL routing for commit links, SSE for logs/notifications,
-and eventually replacing `useLiveQuery` with TanStack Query plus an
-OpenAPI-generated client (see `docs/OPENGIT_PRODUCTION_SPEC.md` §5.9).
+Live: session, dashboard, command palette (global + repo files + people), user
+profiles, repository creation, repository General settings + webhooks, code
+explorer, commit history/detail, compare + open PR, PR list/detail, review,
+merge, close/reopen, conversation comments, inline review threads
+(draft+review submission, replies, resolve, edit/delete), issues, Agents/CLI
+usage and the Actions run list/run detail/job logs (read-only: no dispatch,
+re-run or cancel yet). Still demo-only or Forgejo-UI-only: repository
+rename/transfer/fork, `.gitignore`/license templates at creation, repository
+Access/Integrations settings, repository Access/team management, account
+appearance/notifications settings, admin runners/audit, webhook delivery
+history, commit-status checks in the repo header, SSE for logs/notifications,
+and a runner-backed Actions browser pass. Next steps: Actions mutations and
+live log streaming, native review-thread resolve when Forgejo exposes it,
+repository access/team settings, and eventually replacing `useLiveQuery` with
+TanStack Query plus an OpenAPI-generated client (see
+`docs/OPENGIT_PRODUCTION_SPEC.md` §5.9).

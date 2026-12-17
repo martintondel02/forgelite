@@ -94,15 +94,33 @@ test('the agents workspace is live-served', () => {
   }
 });
 
+test('repository creation, commit history, compare and general settings are live-served', () => {
+  for (const path of [
+    '/new',
+    '/new/',
+    '/repos/nimbus-labs/nimbus/commits',
+    '/repos/nimbus-labs/nimbus/commits/',
+    '/repos/nimbus-labs/nimbus/commit/deadbeef',
+    '/repos/nimbus-labs/nimbus/commit/0123456789abcdef',
+    '/repos/nimbus-labs/nimbus/compare',
+    '/repos/nimbus-labs/nimbus/compare/',
+    '/repos/nimbus-labs/nimbus/settings',
+    '/repos/nimbus-labs/nimbus/settings/general',
+  ]) {
+    assert.equal(isLiveServedPath(path), true, path);
+  }
+});
+
 test('unwired or malformed routes are not live-served', () => {
   for (const path of [
-    '/repos/nimbus-labs/nimbus/commit/deadbeef',
     '/repos/nimbus-labs/nimbus/actions/runs',
     '/repos/nimbus-labs/nimbus/issues/not-a-number',
     '/repos/nimbus-labs/nimbus/actions/runs/12/logs',
     '/repos/nimbus-labs/nimbus/pull/not-a-number',
-    '/repos/nimbus-labs/nimbus/settings',
-    '/repos/nimbus-labs/nimbus/settings/general',
+    '/repos/nimbus-labs/nimbus/commits/extra',
+    '/repos/nimbus-labs/nimbus/compare/extra',
+    '/repos/nimbus-labs/nimbus/commit/',
+    '/repos/nimbus-labs/nimbus/commit/a/b',
     '/repos/nimbus-labs/nimbus/settings/access',
     '/admin',
     '/admin/runners',

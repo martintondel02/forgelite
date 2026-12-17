@@ -11,6 +11,7 @@ import {
   GitCommitHorizontal,
   GitPullRequest,
   PlayCircle,
+  Plus,
   RefreshCw,
   Server,
   ShieldCheck,
@@ -80,7 +81,7 @@ function greetingFor(name: string): string {
 
 function dashboardSummary(stats: DashboardStats): string {
   if (stats.repositories === 0) {
-    return 'No repositories are visible to your account yet. Forgejo will fill this dashboard in as your instance comes to life.';
+    return 'No repositories are visible to your account yet. Create a new repository to get started — or wait for Forgejo to report repositories you already have access to.';
   }
   const repoLabel = plural(stats.repositories, 'repository', 'repositories');
   const runNote =
@@ -301,9 +302,11 @@ function LiveSliceCard() {
       <p className="live-side-card__note">
         Sign-in, session, header, this dashboard, pull requests (list, conversation, commits,
         checks, files, inline review threads with replies/resolve/edit/delete, review, merge
-        and close/reopen), issues, Actions (run list, run detail and job logs), user profiles
-        and the command palette (global search plus repo file search) read from the OpenGit
-        API. Repository code, settings and admin screens are still demo-only.
+        and close/reopen), issues, Actions (run list, run detail and job logs), the code
+        explorer, commit history, branch compare and open PR, repository creation, general
+        settings and webhooks, user profiles, the read-only admin overview and the command
+        palette (global search plus repo file search) read from the OpenGit API. Admin runner
+        and audit views plus the remaining repository settings sections are not wired yet.
       </p>
       <div className="live-detail-rows">
         <div>
@@ -328,11 +331,23 @@ function LiveSliceCard() {
         </div>
         <div>
           <span>Code explorer</span>
-          <span className="live-detail-rows__demo">separate slice</span>
+          <span className="live-detail-rows__live">live</span>
         </div>
         <div>
-          <span>Other surfaces</span>
-          <span className="live-detail-rows__demo">demo only</span>
+          <span>Commits · compare · open PR</span>
+          <span className="live-detail-rows__live">live</span>
+        </div>
+        <div>
+          <span>Repository creation · settings</span>
+          <span className="live-detail-rows__live">live</span>
+        </div>
+        <div>
+          <span>Admin overview</span>
+          <span className="live-detail-rows__live">live</span>
+        </div>
+        <div>
+          <span>Admin runners · audit</span>
+          <span className="live-detail-rows__demo">not wired</span>
         </div>
       </div>
     </section>
@@ -529,6 +544,14 @@ export function LiveDashboard({
               <RefreshCw />
               Refresh
             </Button>
+            <a
+              className="btn btn-primary"
+              href="/new"
+              title="Create a new repository"
+            >
+              <Plus />
+              New repository
+            </a>
           </div>
           <span className="live-head__source">Source: OpenGit API · Forgejo</span>
         </div>
@@ -604,8 +627,17 @@ export function LiveDashboard({
                   title={filter === 'all' ? 'No activity yet' : 'No activity in this filter'}
                   body={
                     filter === 'all'
-                      ? 'Commits, pull requests, issues and workflow runs will appear here as your team uses the instance.'
+                      ? stats.repositories === 0
+                        ? 'Create your first repository to get started. Commits, pull requests, issues and workflow runs will appear here as your team uses the instance.'
+                        : 'Commits, pull requests, issues and workflow runs will appear here as your team uses the instance.'
                       : 'Try another filter to see the rest of the live feed.'
+                  }
+                  actions={
+                    stats.repositories === 0 ? (
+                      <a className="btn btn-primary" href="/new">
+                        <Plus /> New repository
+                      </a>
+                    ) : undefined
                   }
                 />
               </div>

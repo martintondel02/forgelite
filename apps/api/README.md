@@ -106,6 +106,15 @@ All routes are same-origin; errors use
 | GET | `/api/dashboard` | session | `DashboardResponse` — real totals + recent activity, cached 20 s per user; `activeRuns` is scoped to the 5 most recently updated repos (≤20 runs each) |
 | GET | `/api/notifications` | session | `NotificationsResponse` — inbox + unread count |
 | GET | `/api/repos` | session | `RepoListResponse` — repositories visible to the signed-in user, mapped to `RepoSummary` |
+| GET | `/api/repos/owners` | session | `RepoOwnersResponse` — personal owner first + deduped, alphabetized organizations |
+| POST | `/api/repos` | session + CSRF | `CreateRepositoryRequest` → `201 RepoSummary`; organization owners must be in the caller's orgs; duplicate → `409 repo_exists` |
+| GET | `/api/repos/:owner/:repo/settings` | session | `RepoGeneralSettingsResponse` — general settings + branches; non-admins still read with `canAdmin: false` |
+| PATCH | `/api/repos/:owner/:repo/settings` | session + CSRF | `UpdateRepoGeneralSettingsRequest` → `RepoGeneralSettingsResponse`; admin required; default branch validated before the PATCH |
+| DELETE | `/api/repos/:owner/:repo` | session + CSRF | `DeleteRepositoryRequest` → `DeleteRepositoryResponse`; exact `owner/name` confirmation + admin required |
+| GET | `/api/repos/:owner/:repo/commits?ref=&page=&limit=` | session | `RepoCommitListResponse` — default-branch ref, page 1..1000, limit 1..50; stats/verification mapped |
+| GET | `/api/repos/:owner/:repo/commits/:sha` | session | `RepoCommitDetailResponse` — commit, parsed diff (2 MiB cap), normalized changed files |
+| GET | `/api/repos/:owner/:repo/compare?base=&head=` | session | `RepoCompareResponse` — commits ≤100, files ≤500, existing PR and open-PR blockers |
+| POST | `/api/repos/:owner/:repo/pulls` | session + CSRF | `CreatePullRequestRequest` → `201 PullRequestDetail` |
 | GET | `/api/repos/:owner/:repo/pulls?state=open\|closed\|all` | session | `PullRequestListResponse` — summaries plus open/closed/merged counts |
 | GET | `/api/repos/:owner/:repo/pulls/:number` | session | `PullRequestDetail` — PR, reviews, comments, commits, parsed diff, checks, timeline, inline threads, merge decision |
 | POST | `/api/repos/:owner/:repo/pulls/:number/reviews` | session + CSRF | `CreatePullReviewRequest` → updated `PullRequestDetail` |
@@ -288,6 +297,99 @@ tree scan** at the resolved ref (default branch when `ref` is absent):
   `/repos/{owner}/{repo}/blob/{ref}/{path}` (path segments percent-encoded).
   Upstream failures map through the normal error contract (404 for a missing
   repo/ref, 502 for upstream errors).
+
+### Repository management, commits, compare and open PR
+
+Contracts live in `packages/shared/src/repos.ts`. All nine endpoints require a
+session; the four mutations also use the normal CSRF + same-origin hooks.
+Upstream calls authenticate only with the session's reverse-proxy identity
+header (never inbound Authorization/cookies). Every response is `no-store`.
+
+- **Owners** (`GET /api/repos/owners`): personal owner first (session login and
+  avatar), then organizations from `GET /user/orgs` (`username` → login),
+  deduped case-insensitively in upstream order and sorted alphabetically.
+  Locally invalid logins are skipped.
+- **Create** (`POST /api/repos`): strict body; name 1–100 chars matching
+  `[A-Za-z0-9][A-Za-z0-9._-]*`; description trimmed, max 255 (blank omitted);
+  `private` defaults true; `autoInit` defaults true; `defaultBranch` is a safe
+  Git branch (max 200, default `main`) and is validated even for empty
+  repositories. Personal owners use `POST /user/repos`; an organization must
+  appear in the caller's `GET /user/orgs` (otherwise
+  `403 owner_not_allowed`) and uses `POST /orgs/{org}/repos`.
+  `auto_init: true` also sends `readme: "Default"`; `default_branch` is always
+  sent, and the returned `RepoSummary` reflects the actual upstream default
+  branch (Forgejo ignores `default_branch` when creating an empty repository).
+  Duplicate → `409 repo_exists`; a Forgejo `422` whose message mentions `Name`
+  → `422 validation_failed` with `fieldErrors.name`; other 400/422 →
+  `422 validation_failed` with a bounded safe upstream message; `403` →
+  `403 forbidden`.
+- **Settings** (`GET/PATCH /api/repos/:owner/:repo/settings`): GET concurrently
+  reads the repository and `GET /branches?limit=50`, mapping valid branches to
+  `RepoBranchSummary` (malformed rows are skipped; a branch failure degrades to
+  `[]`). `canAdmin` reflects `permissions.admin === true`; non-admins still
+  read settings. PATCH requires admin (`403 forbidden`), is strict, accepts
+  `description`/`website` (`null` or blank clears), `private`, `defaultBranch`,
+  `archived`, `hasIssues`, `hasPullRequests` and at least one field. Websites
+  must be absolute http(s) URLs without userinfo. Because Forgejo silently
+  ignores an unknown `default_branch` and still returns 200, the BFF verifies
+  the branch exists in the current branch list first (`400 validation_failed`
+  with `fieldErrors.defaultBranch`). The PATCH response is the updated
+  repository (re-read only if the response body is empty) and branches are
+  re-read for the response.
+- **Delete** (`DELETE /api/repos/:owner/:repo`): strict `{ confirm }` must equal
+  `owner/name` exactly (otherwise `400 validation_failed` with
+  `fieldErrors.confirm`), admin is required, then
+  `DELETE /repos/{o}/{r}` (its 204 empty body is handled) and the response is
+  `{ deleted: true, fullName }`.
+- **Commit history** (`GET .../commits`): optional `ref` is validated and
+  defaults to the repository default branch; `page` 1–1000 (default 1) and
+  `limit` 1–50 (default 30) are clamped to their bounds (0/non-numeric → 400).
+  Upstream `GET /commits` sends `sha`, `stat=true`, `verification=true` and
+  reads `x-total-count`; `hasMore = page * limit < total` when the header is
+  present, otherwise `items.length === limit`. Each `RepoCommitSummary` has the
+  first message line, trimmed body, commit-author name/email, linked author
+  login/avatar, commit timestamp, verified flag, parent SHAs, numeric stats and
+  an app-relative commit href. A missing/invalid ref maps to
+  `404 not_found` ("The selected branch or ref was not found.").
+- **Commit detail** (`GET .../commits/:sha`): SHA must be 4–64 hex characters
+  (`400 invalid_commit`). The commit and `GET /git/commits/{sha}.diff` are
+  fetched concurrently; the diff is parsed server-side by `parseUnifiedDiff`
+  and capped at 2 MiB (`truncated`). A diff failure degrades to `files: []`;
+  `changedFiles` is the normalized Forgejo file list (`removed` → `deleted`,
+  unrecognized → `unknown`). Missing commit → `404 commit_not_found`; an
+  upstream invalid-SHA 400/422 → `400 invalid_commit`.
+- **Compare** (`GET .../compare`): optional validated `base`/`head`; defaults
+  are the repository default branch and the first other branch from
+  `GET /branches?limit=50`, else the base. `base === head` returns an empty
+  comparison with the same-branch `blockedReason` without compare/PR calls.
+  Otherwise the BFF concurrently fetches
+  `GET /compare/{base}...{head}` (both refs percent-encoded, so slash branches
+  work), `GET /pulls?state=open&base=…&head=…&limit=5` and the repository.
+  Commits are capped at 100 and files at 500 (path + normalized status only —
+  Forgejo's compare API has no hunks or per-file stats); `totalCommits` keeps
+  the upstream `total_commits`. `existingPull` is the first open PR whose
+  `base.ref`/`head.ref` match. `canOpenPullRequest` requires commits, an
+  unarchived repository, pull requests enabled and no existing PR.
+  `blockedReason` is the archived / pull-requests-disabled / no-commits /
+  existing-PR / same-branch message, in that precedence. Invalid refs →
+  `404 not_found` ("The selected branch or ref was not found.").
+- **Open PR** (`POST .../pulls`): strict body
+  `{ title (1–256, trimmed), body (≤20 000, default ""), base, head }`. Both
+  refs must pass `assertGitRef` and reject `:` `^` `~` `?` `*` `[` `\` and
+  `@{`; `base !== head`. Calls Forgejo `POST /pulls` (no `draft` field exists
+  in `CreatePullRequestOption`) and returns `201 PullRequestDetail` loaded with
+  the shared `loadPullDetail` helper. `409` → `pull_request_exists`; `404` →
+  `not_found` (base or head branch missing); `400/422` → `validation_failed`
+  with a bounded upstream message; `403` → `forbidden`.
+
+Verified Forgejo 17.0.3 quirks baked into this module: `PATCH /repos` silently
+ignores an unknown `default_branch`; the compare API exposes no hunks or
+per-file stats; `CreatePullRequestOption` has no draft field; repository
+deletion is 204 with an empty body; permissions must be read from
+`permissions.admin`; and the BFF never forwards browser credentials to
+upstream. Limits: branch lists are capped at 50, compare commits at 100, compare
+files at 500, the commit diff at 2 MiB, upstream error text at 300 characters,
+and all identifiers/branches are locally validated before URL interpolation.
 
 ### Public user profile
 

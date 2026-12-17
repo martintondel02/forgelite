@@ -792,7 +792,16 @@ export function LivePullWorkspace({
       if (listStatus !== 'ready' || listLoadedRepo !== repo.id) {
         return <PullListSkeleton />;
       }
-      return <PullRequestsView repoId={repo.id} />;
+      return (
+        <PullRequestsView
+          repoId={repo.id}
+          onNewPullRequest={() =>
+            navigate(
+              `/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/compare`,
+            )
+          }
+        />
+      );
     }
 
     if (route.view === 'repo-pull') {

@@ -44,7 +44,7 @@ test('npm pack -w @opengit/cli installs globally and the installed binary works'
   const tarballs = (await readdir(temp)).filter((entry) => entry.endsWith('.tgz'))
   assert.ok(tarballs.length >= 1, `expected a tarball, got: ${pack.stdout}\n${pack.stderr}`)
   const tarball = path.join(temp, filename ?? tarballs[0]!)
-  assert.match(path.basename(tarball), /^opengit-cli-0\.8\.0\.tgz$/)
+  assert.match(path.basename(tarball), /^opengit-cli-0\.9\.0\.tgz$/)
 
   const prefix = path.join(temp, 'prefix')
   const install = await npm(
@@ -72,7 +72,7 @@ test('npm pack -w @opengit/cli installs globally and the installed binary works'
     encoding: 'utf8',
     env: testEnv(),
   })
-  assert.equal(version.stdout.trim(), '0.8.0')
+  assert.equal(version.stdout.trim(), '0.9.0')
   assert.equal(version.stderr, '')
 
   const help = await execFileAsync(bin, ['--help'], {
@@ -80,7 +80,7 @@ test('npm pack -w @opengit/cli installs globally and the installed binary works'
     encoding: 'utf8',
     env: testEnv(),
   })
-  assert.match(help.stdout, /opengit 0\.8\.0/)
+  assert.match(help.stdout, /opengit 0\.9\.0/)
   assert.match(help.stdout, /task start/)
   assert.match(help.stdout, /pr create/)
   assert.equal(help.stderr, '')
@@ -96,7 +96,7 @@ test('npm pack -w @opengit/cli installs globally and the installed binary works'
     dependencies?: Record<string, string>
   }
   assert.equal(installedPackage.name, '@opengit/cli')
-  assert.equal(installedPackage.version, '0.8.0')
+  assert.equal(installedPackage.version, '0.9.0')
   assert.equal(installedPackage.bin?.opengit, './dist/cli.js')
   assert.equal(installedPackage.dependencies, undefined)
 
@@ -124,5 +124,5 @@ test('npm pack -w @opengit/cli installs globally and the installed binary works'
 test('the TypeScript entrypoint also runs directly under Node 24 for development', async () => {
   const help = await runCliInProcess(['--help'], { env: {} })
   assert.equal(help.code, 0)
-  assert.match(help.stdout, /opengit 0\.8\.0/)
+  assert.match(help.stdout, /opengit 0\.9\.0/)
 })

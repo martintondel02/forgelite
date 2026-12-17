@@ -32,6 +32,7 @@ import {
   useLiveToasts,
   type LivePushToast,
 } from '../live-ui';
+import { GeneralSettingsSection } from '../repos';
 import { deleteRepositoryWebhook, fetchRepositoryWebhooks, updateRepositoryWebhook } from './webhooks-api';
 import { WebhookFormModal } from './live-webhook-modal';
 import {
@@ -44,18 +45,22 @@ import '../../styles/ops.css';
 import './live-webhooks.css';
 
 /**
- * Live repository webhook settings at
- * `/repos/:owner/:repo/settings/webhooks`.
+ * Live repository settings at `/repos/:owner/:repo/settings`.
  *
- * The API never returns a signing secret, so the UI can only show whether one
- * is configured. Delivery history is not part of the shared contract either;
- * only the last status code and timestamp reported by the BFF are rendered.
+ * `general` renders the General settings editor, and `webhooks` keeps the
+ * repository webhook manager. Access and integration settings are not wired
+ * and get an honest unavailable card.
+ *
+ * The webhook API never returns a signing secret, so the UI can only show
+ * whether one is configured. Delivery history is not part of the shared
+ * contract either; only the last status code and timestamp reported by the
+ * BFF are rendered.
  */
 
 export interface LiveWebhooksWorkspaceProps {
   owner: string;
   repo: string;
-  /** Route section (`webhooks` in this live slice; anything else stays honest). */
+  /** Route section (`general` or `webhooks`; anything else stays honest). */
   section: string;
 }
 
@@ -70,6 +75,11 @@ const SETTINGS_SECTIONS = [
   { id: 'webhooks', label: 'Webhooks', icon: Webhook },
   { id: 'integrations', label: 'Integrations', icon: Plug },
 ] as const;
+
+function repoSettingsHref(owner: string, repo: string, section?: string): string {
+  const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/settings`;
+  return section ? `${base}/${section}` : base;
+}
 
 function WebhooksSkeleton() {
   return (
@@ -491,6 +501,9 @@ function WebhooksSection({
 export function LiveWebhooksWorkspace({ owner, repo, section }: LiveWebhooksWorkspaceProps) {
   const { toasts, pushToast, dismissToast } = useLiveToasts();
   const repoHue = hueFor(`${owner}/${repo}`);
+  const activeSection = section === 'webhooks' || section === 'general' ? section : null;
+  const generalHref = repoSettingsHref(owner, repo);
+  const webhooksHref = repoSettingsHref(owner, repo, 'webhooks');
 
   return (
     <div className="page-wrap ops-page live-webhooks-page route-enter">
@@ -514,13 +527,14 @@ export function LiveWebhooksWorkspace({ owner, repo, section }: LiveWebhooksWork
           <nav className="ops-settings-nav" aria-label="Repository settings sections">
             {SETTINGS_SECTIONS.map((item) => {
               const Icon = item.icon;
-              if (item.id === 'webhooks') {
+              if (item.id === 'general' || item.id === 'webhooks') {
+                const active = activeSection === item.id;
                 return (
                   <a
                     key={item.id}
-                    className="ops-settings-nav__item is-active"
-                    href={`/repos/${owner}/${repo}/settings/webhooks`}
-                    aria-current="page"
+                    className={cn('ops-settings-nav__item', active && 'is-active')}
+                    href={item.id === 'general' ? generalHref : webhooksHref}
+                    aria-current={active ? 'page' : undefined}
                   >
                     <Icon />
                     <span>{item.label}</span>
@@ -544,45 +558,76 @@ export function LiveWebhooksWorkspace({ owner, repo, section }: LiveWebhooksWork
             })}
           </nav>
 
-          <div className="ops-settings-side__note">
-            <ShieldCheck />
-            <span>
-              Webhook changes are written to Forgejo and take effect on the next matching event.
-            </span>
-          </div>
-          <div className="ops-settings-side__note">
-            <KeyRound />
-            <span>
-              Signing secrets are write-only. Store a copy before saving; the API never returns
-              the value again.
-            </span>
-          </div>
+          {section === 'general' ? (
+            <>
+              <div className="ops-settings-side__note">
+                <ShieldCheck />
+                <span>
+                  General settings are written to Forgejo. Saving, archiving and deleting all
+                  require repository admin access.
+                </span>
+              </div>
+              <div className="ops-settings-side__note">
+                <AlertTriangle />
+                <span>
+                  Archiving keeps the repository read-only; deleting permanently removes it.
+                  Deletion asks you to type the full owner/name.
+                </span>
+              </div>
+            </>
+          ) : section === 'webhooks' ? (
+            <>
+              <div className="ops-settings-side__note">
+                <ShieldCheck />
+                <span>
+                  Webhook changes are written to Forgejo and take effect on the next matching
+                  event.
+                </span>
+              </div>
+              <div className="ops-settings-side__note">
+                <KeyRound />
+                <span>
+                  Signing secrets are write-only. Store a copy before saving; the API never
+                  returns the value again.
+                </span>
+              </div>
+            </>
+          ) : null}
 
-          <a className="ops-settings-nav__item" href={`/repos/${owner}/${repo}`}>
+          <a
+            className="ops-settings-nav__item"
+            href={`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`}
+          >
             <ArrowLeft />
             <span>Back to repository</span>
           </a>
         </aside>
 
         <main className="ops-settings-main">
-          {section === 'webhooks' ? (
+          {section === 'general' ? (
+            <GeneralSettingsSection owner={owner} repo={repo} pushToast={pushToast} />
+          ) : section === 'webhooks' ? (
             <WebhooksSection owner={owner} repo={repo} pushToast={pushToast} />
           ) : (
             <LiveUnavailableCard
-              title="This repository settings section isn’t wired yet"
+              title="This repository settings section isn’t available yet"
               body={
                 <span>
                   The live slice currently serves{' '}
-                  <span className="mono">
-                    /repos/{owner}/{repo}/settings/webhooks
-                  </span>
-                  . General, access and integration settings remain demo-only for now.
+                  <span className="mono">/repos/{owner}/{repo}/settings</span> (General) and{' '}
+                  <span className="mono">/repos/{owner}/{repo}/settings/webhooks</span>.
+                  Access and integration settings are not wired yet.
                 </span>
               }
               actions={
-                <a className="btn btn-primary" href={`/repos/${owner}/${repo}/settings/webhooks`}>
-                  Open webhooks
-                </a>
+                <>
+                  <a className="btn btn-primary" href={generalHref}>
+                    Open General settings
+                  </a>
+                  <a className="btn" href={webhooksHref}>
+                    Open webhooks
+                  </a>
+                </>
               }
             />
           )}

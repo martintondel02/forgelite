@@ -72,10 +72,13 @@ function readState(value: string | null): PRState {
 
 /* ------------------------------------------------------------------ */
 
-export function PullRequestsView({ repoId }: PullRequestsViewProps) {
+export function PullRequestsView({ repoId, onNewPullRequest }: PullRequestsViewProps) {
   const { pulls, route, navigate, getRepo, capabilities } = useApp();
   const repo = getRepo ? getRepo(repoId) : getRepoById(repoId);
   const canCreatePullRequest = capabilities?.createPullRequest !== false;
+  /* In the live app the prototype modal is disabled, but the live shell passes
+   * `onNewPullRequest` so the button still leads to the compare screen. */
+  const showNewPullRequest = Boolean(onNewPullRequest) || canCreatePullRequest;
   const skeleton = useListSkeleton(repoId);
 
   const [search, setSearch] = useState('');
@@ -258,6 +261,14 @@ export function PullRequestsView({ repoId }: PullRequestsViewProps) {
     setLabelName(null);
   }
 
+  function openNewPullRequest() {
+    if (onNewPullRequest) {
+      onNewPullRequest();
+      return;
+    }
+    setNewPrOpen(true);
+  }
+
   const stateLabel = state === 'open' ? 'open' : state;
 
   return (
@@ -273,8 +284,8 @@ export function PullRequestsView({ repoId }: PullRequestsViewProps) {
             .
           </p>
         </div>
-        {canCreatePullRequest && (
-          <Button variant="primary" onClick={() => setNewPrOpen(true)}>
+        {showNewPullRequest && (
+          <Button variant="primary" onClick={openNewPullRequest}>
             <GitPullRequest />
             New pull request
           </Button>
@@ -485,10 +496,14 @@ export function PullRequestsView({ repoId }: PullRequestsViewProps) {
           <EmptyState
             icon={GitPullRequest}
             title="No pull requests yet"
-            body={`Pull requests are where changes to ${repo.name} are reviewed before they land in ${repo.defaultBranch}. Open one from a branch to get started.`}
+            body={
+              onNewPullRequest
+                ? `Pull requests are where changes to ${repo.name} are reviewed before they land in ${repo.defaultBranch}. Compare branches to open one.`
+                : `Pull requests are where changes to ${repo.name} are reviewed before they land in ${repo.defaultBranch}. Open one from a branch to get started.`
+            }
             actions={
-              canCreatePullRequest ? (
-                <Button variant="primary" onClick={() => setNewPrOpen(true)}>
+              showNewPullRequest ? (
+                <Button variant="primary" onClick={openNewPullRequest}>
                   <GitPullRequest /> New pull request
                 </Button>
               ) : undefined
@@ -604,7 +619,7 @@ export function PullRequestsView({ repoId }: PullRequestsViewProps) {
         </div>
       )}
 
-      {canCreatePullRequest && (
+      {!onNewPullRequest && canCreatePullRequest && (
         <NewPullRequestModal
           open={newPrOpen}
           onClose={() => setNewPrOpen(false)}

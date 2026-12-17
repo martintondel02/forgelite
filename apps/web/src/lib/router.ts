@@ -39,6 +39,10 @@ export function parseRoute(
     return { ...base, view: 'home' };
   }
 
+  if (segments[0] === 'new' && segments.length === 1) {
+    return { ...base, view: 'new-repo' };
+  }
+
   if (segments[0] === 'settings') {
     return {
       ...base,
@@ -106,6 +110,14 @@ export function parseRoute(
 
     if (tail[0] === 'commit' && tail[1]) {
       return { ...root, view: 'repo-commit', commitSha: tail[1] };
+    }
+
+    if (tail[0] === 'commits' && tail.length === 1) {
+      return { ...root, view: 'repo-commits' };
+    }
+
+    if (tail[0] === 'compare' && tail.length === 1) {
+      return { ...root, view: 'repo-compare' };
     }
 
     if (tail[0] === 'actions') {

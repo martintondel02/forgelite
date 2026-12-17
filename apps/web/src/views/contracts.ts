@@ -13,6 +13,12 @@ export interface CodeViewProps {
 
 export interface PullRequestsViewProps {
   repoId: string;
+  /**
+   * When supplied, the "New pull request" actions navigate to the live compare
+   * screen instead of opening the prototype's local creation modal. Omit it to
+   * keep the demo behaviour unchanged.
+   */
+  onNewPullRequest?: () => void;
 }
 
 export interface PullRequestDetailViewProps {

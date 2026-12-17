@@ -25,15 +25,34 @@ export interface ForgejoUser {
   starred_repos_count?: number
 }
 
+export interface ForgejoOrganization {
+  id?: number
+  username?: string
+  full_name?: string
+  avatar_url?: string
+}
+
+export interface ForgejoRepositoryPermissions {
+  admin?: boolean
+  push?: boolean
+  pull?: boolean
+}
+
 export interface ForgejoRepository {
   id?: number
   owner?: ForgejoUser
   name?: string
   full_name?: string
   description?: string | null
+  website?: string
   private?: boolean
   empty?: boolean
+  archived?: boolean
   default_branch?: string
+  has_issues?: boolean
+  has_pull_requests?: boolean
+  has_wiki?: boolean
+  permissions?: ForgejoRepositoryPermissions | null
   html_url?: string
   updated_at?: string
 }
@@ -57,8 +76,23 @@ export interface ForgejoTag {
   } | null
 }
 
+export interface ForgejoCommitFile {
+  filename?: string
+  status?: string
+  additions?: number
+  deletions?: number
+  changes?: number
+}
+
+export interface ForgejoCommitStats {
+  total?: number
+  additions?: number
+  deletions?: number
+}
+
 export interface ForgejoCommitListItem {
   sha?: string
+  created?: string
   html_url?: string
   commit?: {
     message?: string
@@ -78,7 +112,25 @@ export interface ForgejoCommitListItem {
     } | null
   } | null
   author?: ForgejoUser | null
+  committer?: ForgejoUser | null
+  files?: ForgejoCommitFile[] | null
+  stats?: ForgejoCommitStats | null
   parents?: Array<{ sha?: string }> | null
+}
+
+/** `GET /repos/{owner}/{repo}/compare/{base}...{head}` (no hunks or per-file stats). */
+export interface ForgejoCompare {
+  total_commits?: number
+  commits?: ForgejoCommitListItem[] | null
+  files?: ForgejoCommitFile[] | null
+}
+
+/** `POST /repos/{owner}/{repo}/pulls` body. Forgejo has no `draft` field here. */
+export interface ForgejoCreatePullRequestOption {
+  title: string
+  body: string
+  base: string
+  head: string
 }
 
 export interface ForgejoContentEntry {
