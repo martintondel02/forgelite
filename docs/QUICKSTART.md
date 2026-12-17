@@ -77,6 +77,7 @@ backup/restore and the security model.
   repository rename/transfer/fork and access/team management stay in the Forgejo UI.
 - The compare page lists commits and changed paths/statuses; Forgejo's compare API has
   no hunks, so line-by-line diffs are shown in commit detail and in the pull request
-  after you open it.
+  after you open it. Compare selectors list branches; tags can be filtered in commit
+  history.
 - OpenGit is pre-1.0: the v0.6.0 rename is a breaking identifier change for existing
   deployments; see [REBRAND.md](REBRAND.md).
